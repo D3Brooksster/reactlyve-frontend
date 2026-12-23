@@ -114,10 +114,6 @@ const View: React.FC = () => {
     }
   };
 
-  const handleRecordReaction = async (): Promise<void> => {
-    toast.success('Your reaction has been recorded');
-  };
-
   const handleSendTextReply = async (_messageId: string, text: string): Promise<void> => {
     const currentReactionId = reactionIdRef.current;
 
@@ -205,11 +201,8 @@ const View: React.FC = () => {
     return (
       <div className="flex min-h-[100dvh] items-center justify-start bg-neutral-50 px-4 py-8 dark:bg-neutral-900 sm:py-12">
         <MessageViewer
+          key={message.id + ':' + id}
           message={message}
-          onRecordReaction={async () => {}} // Changed to an async no-op function
-          onLocalRecordingComplete={() => {
-            handleRecordReaction();
-          }}
           onSubmitPasscode={handleSubmitPasscode}
           onSendTextReply={handleSendTextReply}
           onInitReactionId={handleInitReactionId}

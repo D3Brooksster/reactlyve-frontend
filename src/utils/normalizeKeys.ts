@@ -22,11 +22,9 @@ export const normalizeMessage = (message: any) => {
   let finalVideoUrl;
 
   if (mediaType === 'video') {
-    finalVideoUrl = rawImageUrl;
+    // Older responses put videos in imageUrl. A normalised message already uses videoUrl.
+    finalVideoUrl = rawImageUrl || rawVideoUrl;
     finalImageUrl = null;
-    if (message.videoUrl || message.videourl) {
-      // Prioritising rawImageUrl for video as per issue
-    }
   } else {
     finalImageUrl = rawImageUrl;
     finalVideoUrl = rawVideoUrl;

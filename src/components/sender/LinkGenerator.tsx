@@ -1,10 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { classNames } from '../../utils/classNames';
 import Button from '../common/Button';
 import { showToast } from '../common/ErrorToast';
-import { messageLinksApi } from '../../services/api';
 import { CopyIcon, Share2Icon } from 'lucide-react';
 import type { MessageLink } from '../../types/message';
 
@@ -12,9 +11,12 @@ interface LinkGeneratorProps {
   shareableLink: string;
   hasPasscode: boolean;
   passcode?: string;
-  messageId?: string;
-  initialStats?: { liveOneTime: number; expiredOneTime: number };
-  initialLinks?: MessageLink[];
+  links?: MessageLink[];
+  requested?: number;
+  created?: number;
+  listUnavailable?: boolean;
+  onRetry?: () => void;
+  isRetrying?: boolean;
   className?: string;
 }
 
@@ -22,48 +24,18 @@ const LinkGenerator: React.FC<LinkGeneratorProps> = ({
   shareableLink,
   hasPasscode,
   passcode,
-  messageId,
-  initialStats,
-  initialLinks,
+  links = [],
+  requested = 0,
+  created = 0,
+  listUnavailable = false,
+  onRetry,
+  isRetrying = false,
   className,
 }) => {
   const [showQrCode, setShowQrCode] = useState(false);
   const [copied, setCopied] = useState(false);
   const passcodeInputRef = useRef<HTMLInputElement>(null);
-  const [linkStats, setLinkStats] = useState(
-    initialStats || { liveOneTime: 0, expiredOneTime: 0 }
-  );
-  const [links, setLinks] = useState<MessageLink[]>(initialLinks || []);
-
-  useEffect(() => {
-    setLinks(initialLinks || []);
-  }, [initialLinks]);
-
-  useEffect(() => {
-    setLinkStats(initialStats || { liveOneTime: 0, expiredOneTime: 0 });
-  }, [initialStats]);
-
-  useEffect(() => {
-    const fetchLinks = async () => {
-      if (!messageId) return;
-      try {
-        const res = await messageLinksApi.list(messageId);
-        if (res.data.links) {
-          setLinks(res.data.links);
-        }
-        if (res.data.stats) {
-          setLinkStats({
-            liveOneTime: res.data.stats.liveOneTime || 0,
-            expiredOneTime: res.data.stats.expiredOneTime || 0,
-          });
-        }
-      } catch {
-        // ignore
-      }
-    };
-    fetchLinks();
-  }, [messageId]);
-
+  const incomplete = created < requested || listUnavailable;
 
   // Copy link to clipboard
   const handleCopyLink = async () => {
@@ -191,14 +163,35 @@ Passcode: ${passcode}
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
           </svg>
         </div>
-        <h2 className="mt-3 text-xl font-semibold text-neutral-900 dark:text-white">Message Created Successfully!</h2>
+        <h2 className="mt-3 text-xl font-semibold text-neutral-900 dark:text-white">
+          {shareableLink && !incomplete ? 'Message Created Successfully!' : 'Message created'}
+        </h2>
         <p className="mt-1 text-neutral-600 dark:text-neutral-300">
-          Share this link with someone to capture their reaction
+          {shareableLink
+            ? 'Share this link with someone to capture their reaction'
+            : 'The shareable link is unavailable. Check your dashboard.'}
         </p>
       </div>
 
+      {requested > 0 && (
+        <div
+          role={incomplete ? 'alert' : 'status'}
+          className={incomplete ? 'rounded bg-yellow-100 p-4 text-yellow-900' : 'text-center dark:text-white'}
+        >
+          <p>{created} of {requested} one-time links created.</p>
+          {listUnavailable && <p>We couldn’t load all your links. Refresh the list before retrying.</p>}
+          {incomplete && (onRetry ? (
+            <Button type="button" className="mt-2" onClick={onRetry} disabled={isRetrying}>
+              {isRetrying ? 'Checking links…' : listUnavailable ? 'Refresh links' : 'Retry missing links'}
+            </Button>
+          ) : (
+            <p>Check your dashboard to manage the missing links.</p>
+          ))}
+        </div>
+      )}
+
       {/* Shareable link input */}
-      <div className="mt-4">
+      {shareableLink && <div className="mt-4">
         <label htmlFor="shareable-link" className="block text-sm font-medium text-neutral-700 dark:text-neutral-300">
           Shareable Link
         </label>
@@ -234,7 +227,7 @@ Passcode: ${passcode}
             )}
           </Button>
         </div>
-      </div>
+      </div>}
 
       {/* Passcode section (if applicable) */}
       {hasPasscode && passcode && (
@@ -267,7 +260,7 @@ Passcode: ${passcode}
 
 
       {/* Share options */}
-      <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      {shareableLink && <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Button 
           variant="secondary"
           fullWidth
@@ -308,7 +301,7 @@ Passcode: ${passcode}
         >
           QR Code
         </Button>
-      </div>
+      </div>}
 
       {/* QR Code display */}
       {showQrCode && (
@@ -328,11 +321,11 @@ Passcode: ${passcode}
         </div>
       )}
 
-      {messageId && links.filter(l => l.onetime).length > 0 && (
+      {links.length > 0 && (
         <div className="mt-6">
           <h3 className="mb-2 text-sm font-medium text-neutral-700 dark:text-neutral-300">One-time Links</h3>
           <ul className="space-y-3">
-            {links.filter(l => l.onetime).map(link => {
+            {links.map(link => {
               const url = `${window.location.origin}/view/${link.id}`;
               return (
                 <li key={link.id} className="rounded-md border p-2 flex flex-col">

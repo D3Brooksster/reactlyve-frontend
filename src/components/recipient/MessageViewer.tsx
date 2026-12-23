@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom'; // Import Link
 import { AxiosError } from 'axios';
-import { useAuth } from '../../context/AuthContext';
 import WebcamRecorder from './WebcamRecorder';
 import PermissionRequest from './PermissionRequest';
 import PasscodeEntry from './PasscodeEntry';
@@ -17,39 +16,36 @@ import VideoPlayer from '../dashboard/VideoPlayer'; // Added VideoPlayer import
 import { getTransformedCloudinaryUrl } from '../../utils/mediaHelpers';
 import { MESSAGE_ERRORS, REACTION_ERRORS } from '../../components/constants/errorMessages';
 
+type PendingReaction = { id: string; blob: Blob };
+
+const MAX_RETRIES = 3;
+
 interface MessageViewerProps {
   message: Message;
-  onRecordReaction: (messageId: string, videoBlob: Blob) => Promise<void>;
   onRecordReply?: (messageId: string, videoBlob: Blob) => Promise<void>;
   onSubmitPasscode: (passcode: string) => Promise<boolean>;
   onSendTextReply?: (messageId: string, text: string) => Promise<void>;
   onInitReactionId?: (id: string) => void;
-  onLocalRecordingComplete?: () => void;
   linkId?: string;
 }
 
 const MessageViewer: React.FC<MessageViewerProps> = ({
   message,
-  onRecordReaction,
   onRecordReply,
   onSubmitPasscode,
   onSendTextReply,
   onInitReactionId,
-  onLocalRecordingComplete,
   linkId,
 }) => {
-  const { user } = useAuth();
-
-
   const normalizedMessage = normalizeMessage(message);
   const [reactionId, setReactionId] = useState<string | null>(null);
   const [recipientName, setRecipientName] = useState<string>('');
-  const [imageError, setImageError] = useState(false);
-  const [videoError, setVideoError] = useState(false);
-  const [imageRetryCount, setImageRetryCount] = useState(0);
-  const [videoRetryCount, setVideoRetryCount] = useState(0);
-  const MAX_RETRIES = 3;
+  const [mediaError, setMediaError] = useState(false);
+  const [mediaRetryCount, setMediaRetryCount] = useState(0);
+  const [pendingReaction, setPendingReaction] = useState<PendingReaction | null>(null);
+  const uploadInFlight = useRef(false);
 
+  const [isStarting, setIsStarting] = useState(false);
   const [isNameSubmitted, setIsNameSubmitted] = useState(false);
   const [triggerCountdown, setTriggerCountdown] = useState(false);
   const [webcamStatusMessage, setWebcamStatusMessage] = useState<string | null>(null);
@@ -68,30 +64,20 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
   const [showVideoReply, setShowVideoReply] = useState(false);
   const [isUploadingReply, setIsUploadingReply] = useState(false);
   const [isWebcamRecording, setIsWebcamRecording] = useState(false);
-  const [isPreloadingMedia, setIsPreloadingMedia] = useState(false);
-  const [preloadedMediaUrl, setPreloadedMediaUrl] = useState<string | null>(null);
 
   const formattedDate = message.createdAt
     ? formatDistanceToNow(new Date(message.createdAt), { addSuffix: true })
     : '';
 
-  const transformedImgUrl = useMemo(() => {
-    return normalizedMessage.imageUrl
-      ? getTransformedCloudinaryUrl(
-          normalizedMessage.imageUrl,
-          normalizedMessage.fileSizeInBytes || 0
-        ) + `?retry=${imageRetryCount}`
-      : '';
-  }, [normalizedMessage.imageUrl, normalizedMessage.fileSizeInBytes, imageRetryCount]);
-
-  const transformedVidUrl = useMemo(() => {
-    return normalizedMessage.videoUrl
-      ? getTransformedCloudinaryUrl(
-          normalizedMessage.videoUrl,
-          normalizedMessage.fileSizeInBytes || 0
-        ) + `?retry=${videoRetryCount}`
-      : '';
-  }, [normalizedMessage.videoUrl, normalizedMessage.fileSizeInBytes, videoRetryCount]);
+  const mediaType = normalizedMessage.mediaType;
+  const originalUrl = mediaType === 'image'
+    ? normalizedMessage.imageUrl
+    : mediaType === 'video' ? normalizedMessage.videoUrl : undefined;
+  const mediaUrl = useMemo(() => {
+    if (!originalUrl) return '';
+    const url = getTransformedCloudinaryUrl(originalUrl, normalizedMessage.fileSizeInBytes || 0);
+    return mediaRetryCount ? url + (url.includes('?') ? '&' : '?') + 'retry=' + mediaRetryCount : url;
+  }, [originalUrl, normalizedMessage.fileSizeInBytes, mediaRetryCount]);
 
   const [sessionId] = useState(() => {
     const id = uuidv4();
@@ -102,116 +88,68 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
     return id;
   });
 
-  const startPreloading = useCallback(() => {
-    if (isPreloadingMedia || preloadedMediaUrl) {
+  // Reuse the same request if React replays the effect. After the countdown
+  // the displayed attachment owns loading and error handling.
+  const preloadRef = useRef<HTMLImageElement | HTMLVideoElement | null>(null);
+  useEffect(() => {
+    if (!mediaUrl || !passcodeVerified || countdownComplete || mediaError) {
+      preloadRef.current = null;
       return;
     }
 
-    if (normalizedMessage.mediaType === 'image' && transformedImgUrl) {
-      setIsPreloadingMedia(true);
-      setPreloadedMediaUrl(null);
-      const img = new Image();
-      img.onload = () => {
-        setPreloadedMediaUrl(transformedImgUrl);
-        setIsPreloadingMedia(false);
-      };
-      img.onerror = () => {
-        console.error('Failed to preload image');
-        setIsPreloadingMedia(false);
-        // Optionally handle error display
-      };
-      img.src = transformedImgUrl;
-    } else if (normalizedMessage.mediaType === 'video' && transformedVidUrl) {
-      setIsPreloadingMedia(true);
-      setPreloadedMediaUrl(null);
-      const vid = document.createElement('video');
-      vid.preload = 'auto';
-      vid.oncanplaythrough = () => {
-        setPreloadedMediaUrl(transformedVidUrl);
-        setIsPreloadingMedia(false);
-      };
-      vid.onerror = () => {
-        console.error('Failed to preload video');
-        setIsPreloadingMedia(false);
-        // Optionally handle error display
-      };
-      vid.src = transformedVidUrl;
-    }
-  }, [
-    isPreloadingMedia,
-    preloadedMediaUrl,
-    normalizedMessage.mediaType,
-    transformedImgUrl,
-    transformedVidUrl,
-  ]);
+    const media = preloadRef.current ?? (mediaType === 'image' ? new Image() : document.createElement('video'));
+    preloadRef.current = media;
+    if (media instanceof HTMLVideoElement) media.preload = 'auto';
+    media.onerror = () => setMediaError(true);
+    if (media.getAttribute('src') !== mediaUrl) media.src = mediaUrl;
+    return () => {
+      media.onerror = null;
+    };
+  }, [mediaUrl, mediaType, passcodeVerified, countdownComplete, mediaError]);
+
+  const handleMediaError = useCallback(() => setMediaError(true), []);
+  const retryMedia = () => {
+    if (!mediaError || mediaRetryCount >= MAX_RETRIES) return;
+    setMediaRetryCount(mediaRetryCount + 1);
+    setMediaError(false);
+  };
 
   useEffect(() => {
-    if ((!message.hasPasscode || passcodeVerified) && (transformedImgUrl || transformedVidUrl)) {
-      startPreloading();
+    if (!pendingReaction) return;
+    const warnBeforeLeaving = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warnBeforeLeaving);
+    return () => window.removeEventListener('beforeunload', warnBeforeLeaving);
+  }, [pendingReaction]);
+
+  const uploadReaction = useCallback(async (recording: PendingReaction) => {
+    if (uploadInFlight.current) return;
+    uploadInFlight.current = true;
+    setIsUploading(true);
+    try {
+      const response = await reactionsApi.uploadVideoToReaction(recording.id, recording.blob);
+      if (response.data?.success === false) throw new Error('Reaction upload rejected');
+      setPendingReaction(null);
+      setIsReactionRecorded(true);
+      toast.success('Reaction uploaded successfully');
+    } catch {
+      // Keep the original recording and ID for a manual retry, including on network errors.
+      setPendingReaction(recording);
+    } finally {
+      uploadInFlight.current = false;
+      setIsUploading(false);
     }
-  }, [
-    passcodeVerified,
-    message.hasPasscode,
-    transformedImgUrl,
-    transformedVidUrl,
-    startPreloading,
-  ]);
-
-
-  const handleImageError = useCallback(() => {
-    if (imageRetryCount < MAX_RETRIES) {
-      setImageError(true);
-    }
-  }, [imageRetryCount]);
-
-  const retryImageLoad = useCallback(() => {
-    setImageError(false);
-    setImageRetryCount(prev => prev + 1);
   }, []);
 
-  const handleVideoError = useCallback(() => {
-    if (videoRetryCount < MAX_RETRIES) {
-      setVideoError(true);
-    }
-  }, [videoRetryCount]);
-
-  const retryVideoLoad = useCallback(() => {
-    setVideoError(false);
-    setVideoRetryCount(prev => prev + 1);
-  }, []);
-
-  const handleReactionComplete = useCallback(
-    async (blob: Blob) => {
-      setIsUploading(true);
-      try {
-        if (!reactionId) throw new Error('Missing reaction ID');
-        onLocalRecordingComplete?.();
-        // Assuming reactionsApi.uploadVideoToReaction is stable or doesn't need to be a dependency
-        await reactionsApi.uploadVideoToReaction(reactionId, blob);
-        await onRecordReaction(message.id, blob);
-        setIsReactionRecorded(true);
-        // setShowRecorder(false); // Moved to finally
-        toast.success('Reaction uploaded successfully');
-      } catch (error) {
-        console.error('Reaction save error:', error);
-        if (error instanceof AxiosError && error.response) {
-          // Assume global interceptor in api.ts handled the toast.
-          // Optionally, set a generic error state if needed for UI changes beyond a toast.
-          // For now, we'll just log and let the global handler show the toast.
-          // If a specific UI state change is needed for API errors, set it here.
-          // For example, setPermissionError('Failed to save reaction. Please check notifications.');
-        } else {
-          // Handle non-Axios errors or Axios errors without a response (e.g., network issues)
-          setPermissionError('An error occurred while saving your reaction. Please try again');
-          toast.error('An error occurred while saving your reaction. Please try again'); // Show toast for non-API errors
-        }
-      } finally {
-        setIsUploading(false);
-        setShowRecorder(false); // Ensure this is here
-      }
-    },
-    [reactionId, onLocalRecordingComplete, onRecordReaction, message.id]
-  );
+  const handleReactionComplete = useCallback((blob: Blob) => {
+    if (!reactionId) return; // The countdown is only armed after init returns an ID.
+    const recording = { id: reactionId, blob };
+    setPendingReaction(recording);
+    setShowRecorder(false);
+    void uploadReaction(recording);
+  }, [reactionId, uploadReaction]);
 
   const handleSendReply = async () => {
     const text = replyText.trim();
@@ -254,6 +192,7 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
   };
 
   const handleStartReaction = async () => {
+    if (isStarting || isNameSubmitted) return;
     if (!recipientName.trim()) {
       setPermissionError('Please enter your name to start the reaction.');
       return;
@@ -268,6 +207,7 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
       setTriggerCountdown(false);
       return;
     }
+    setIsStarting(true);
     try {
       const currentSessionId = String(sessionId); // Ensure it's a string
       const res = await reactionsApi.init(
@@ -322,6 +262,8 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
         setIsNameSubmitted(false);
         setTriggerCountdown(false);
       }
+    } finally {
+      setIsStarting(false);
     }
   };
 
@@ -410,6 +352,21 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
     );
   }
 
+  const renderMediaError = () => (
+    <div role="alert" className="mx-auto mt-4 max-w-md rounded bg-yellow-100 p-4 text-center text-yellow-900">
+      {mediaRetryCount < MAX_RETRIES ? (
+        <>
+          <p>Couldn’t load the {mediaType}.</p>
+          <button type="button" onClick={retryMedia} className="btn btn-secondary mt-2">
+            Retry
+          </button>
+        </>
+      ) : (
+        <p>Couldn’t load the {mediaType} after {MAX_RETRIES} retries.</p>
+      )}
+    </div>
+  );
+
   const renderMessageContent = () => (
     <div className="card w-full max-w-2xl mx-auto animate-slide-up">
       {message.sender && (
@@ -440,85 +397,28 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
         </p>
       </div>
 
-      {(() => {
-        if (normalizedMessage.mediaType === 'image' && transformedImgUrl) {
-          return (
-            <div className="mt-4 rounded-lg overflow-hidden">
-              {imageError && imageRetryCount < MAX_RETRIES ? (
-                <div className="text-center p-4 bg-yellow-100 border border-yellow-400 text-yellow-700 rounded">
-                  <p>Media content is not yet available.</p>
-                  <button
-                    onClick={retryImageLoad}
-                    className="mt-2 px-4 py-2 bg-yellow-500 text-white rounded hover:bg-yellow-600"
-                  >
-                    Retry
-                  </button>
-                </div>
-              ) : imageRetryCount >= MAX_RETRIES && imageError ? (
-                <div className="text-center p-4 bg-red-100 border border-red-400 text-red-700 rounded">
-                  <p>Failed to load image after multiple retries.</p>
-                </div>
-              ) : (
-                <img
-                  key={imageRetryCount} // Add key to force re-render on retry
-                  src={
-                    preloadedMediaUrl && normalizedMessage.mediaType === 'image'
-                      ? preloadedMediaUrl
-                      : transformedImgUrl
-                  }
-                  alt="Message attachment"
-                  className="w-full object-cover"
-                  onError={handleImageError}
-                  onLoad={() => {
-                    setImageError(false);
-                    setImageRetryCount(0);
-                  }} // Reset error on successful load
-                />
-              )}
-            </div>
-          );
-        }
-        return null;
-      })()}
-
-      {(() => {
-        if (normalizedMessage.mediaType === 'video' && transformedVidUrl) {
-          return (
-            <div className="mt-4 rounded-lg overflow-hidden">
-              {videoError && videoRetryCount < MAX_RETRIES ? (
-                <div className="text-center p-4 bg-yellow-100 border border-yellow-400 text-yellow-700 rounded">
-                  <p>Media content is not yet available.</p>
-                  <button
-                    onClick={retryVideoLoad}
-                    className="mt-2 px-4 py-2 bg-yellow-500 text-white rounded hover:bg-yellow-600"
-                  >
-                    Retry
-                  </button>
-                </div>
-              ) : videoRetryCount >= MAX_RETRIES && videoError ? (
-                <div className="text-center p-4 bg-red-100 border border-red-400 text-red-700 rounded">
-                  <p>Failed to load video after multiple retries.</p>
-                </div>
-              ) : (
-                <VideoPlayer
-                  key={videoRetryCount} // Add key to force re-render on retry
-                  src={
-                    preloadedMediaUrl && normalizedMessage.mediaType === 'video'
-                      ? preloadedMediaUrl
-                      : transformedVidUrl
-                  }
-                  poster={normalizedMessage.thumbnailUrl || undefined}
-                  className="w-full object-cover"
-                  autoPlay={countdownComplete}
-                  onError={handleVideoError}
-                  // Consider adding an onLoaded or similar prop to VideoPlayer to reset error state
-                />
-              )}
-            </div>
-          );
-        }
-        return null;
-      })()}
+      {mediaError ? renderMediaError() : mediaUrl && (
+        <div className="mt-4 overflow-hidden rounded-lg">
+          {mediaType === 'image' ? (
+            <img
+              key={mediaUrl}
+              src={mediaUrl}
+              alt="Message attachment"
+              className="w-full object-cover"
+              onError={handleMediaError}
+            />
+          ) : (
+            <VideoPlayer
+              key={mediaUrl}
+              src={mediaUrl}
+              poster={normalizedMessage.thumbnailUrl || undefined}
+              className="w-full object-cover"
+              autoPlay={countdownComplete}
+              onError={handleMediaError}
+            />
+          )}
+        </div>
+      )}
 
       <div className="mt-6">
         <h3 className="mb-2 text-xl font-semibold text-neutral-900 dark:text-white">
@@ -635,7 +535,7 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
               onChange={e => setRecipientName(e.target.value)}
               placeholder="Enter your name"
               className="w-full p-2 border border-neutral-300 rounded-md dark:bg-neutral-700 dark:border-neutral-600 dark:text-white"
-              disabled={isNameSubmitted}
+              disabled={isStarting || isNameSubmitted}
             />
             {message.onetime && (
               <div className="mt-2 rounded-md bg-red-100 p-2 text-center text-red-700 dark:bg-red-900/40 dark:text-red-300">
@@ -644,7 +544,7 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
             )}
             <button
               onClick={handleStartReaction}
-              disabled={!recipientName.trim() || isNameSubmitted}
+              disabled={!recipientName.trim() || isStarting || isNameSubmitted}
               className="btn btn-primary w-full mt-2"
             >
               Start Reaction
@@ -672,6 +572,20 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
             )}
           </div>
         )}
+        {pendingReaction && !isUploading && (
+          <div role="alert" className="mb-4 w-full max-w-md rounded bg-yellow-100 p-4 text-center text-yellow-900">
+            <p>We couldn’t confirm your upload. Keep this tab open to retry your recording.</p>
+            <div className="mt-3 flex flex-wrap justify-center gap-2">
+              <button type="button" className="btn btn-primary" onClick={() => uploadReaction(pendingReaction)}>
+                Retry upload
+              </button>
+              <button type="button" className="btn btn-outline" onClick={() => setPendingReaction(null)}>
+                Discard recording
+              </button>
+            </div>
+          </div>
+        )}
+        {!countdownComplete && mediaError && renderMediaError()}
         {countdownComplete && renderMessageContent()}
       </div>
       {isUploading && (

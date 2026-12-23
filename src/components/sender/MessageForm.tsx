@@ -271,6 +271,42 @@ interface MessageFormProps {
   className?: string;
 }
 
+interface CreatedMessage {
+  id: string;
+  shareableLink: string;
+  requested: number;
+  created: number;
+  links: MessageLink[];
+  listUnavailable: boolean;
+}
+
+async function refreshLinks(result: CreatedMessage): Promise<CreatedMessage> {
+  try {
+    const { data } = await messageLinksApi.list(result.id);
+    if (!Array.isArray(data.links)) return { ...result, listUnavailable: true };
+    const links: MessageLink[] = data.links.filter((link: MessageLink) => link.onetime);
+    // A timed-out POST may have succeeded. Count confirmed links before retrying.
+    const created = Math.max(result.created, Math.min(links.length, result.requested));
+    return { ...result, links, created, listUnavailable: links.length < created };
+  } catch {
+    return { ...result, listUnavailable: true };
+  }
+}
+
+async function createMissingLinks(result: CreatedMessage): Promise<CreatedMessage> {
+  if (!result.id || !result.requested) return result;
+  let created = result.created;
+  for (let i = result.created; i < result.requested; i++) {
+    try {
+      const response = await messageLinksApi.create(result.id, true);
+      if (response.data?.success !== false) created++;
+    } catch {
+      // Continue the batch. The result screen reports exactly how many are missing.
+    }
+  }
+  return refreshLinks({ ...result, created });
+}
+
 const MessageForm: React.FC<MessageFormProps> = ({ className }) => {
   const { user } = useAuth(); // Get user from AuthContext
 
@@ -282,11 +318,8 @@ const MessageForm: React.FC<MessageFormProps> = ({ className }) => {
   const [media, setMedia] = useState<File | null>(null);
   const [mediaType, setMediaType] = useState<'image' | 'video' | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [shareableLink, setShareableLink] = useState<string>('');
-  const [createdMessageId, setCreatedMessageId] = useState<string>('');
-  const [linkStats, setLinkStats] = useState({ liveOneTime: 0, expiredOneTime: 0 });
-  const [links, setLinks] = useState<MessageLink[]>([]);
-  
+  const [createdMessage, setCreatedMessage] = useState<CreatedMessage | null>(null);
+
   // React Hook Form setup
   const {
     control,
@@ -377,50 +410,27 @@ const MessageForm: React.FC<MessageFormProps> = ({ className }) => {
 
       // Call API to create message with FormData
       const response = await messagesApi.createWithFormData(formData);
-
-
-      if (response.data.shareableLink) {
-        setShareableLink(response.data.shareableLink);
-      }
-      if (response.data.id) {
-        setCreatedMessageId(response.data.id);
-      }
-
-      if (createOneTimeLink && response.data.id) {
-        const count = oneTimeLinkCount ?? 1;
-        for (let i = 0; i < count; i++) {
-          try {
-            await messageLinksApi.create(response.data.id, true);
-          } catch {
-            // ignore error, toast handled globally
-          }
-        }
-      }
-
-      if (response.data.id) {
-        try {
-          const statsRes = await messageLinksApi.list(response.data.id);
-          if (statsRes.data.stats) {
-            setLinkStats({
-              liveOneTime: statsRes.data.stats.liveOneTime || 0,
-              expiredOneTime: statsRes.data.stats.expiredOneTime || 0,
-            });
-          }
-          if (statsRes.data.links) {
-            setLinks(statsRes.data.links);
-          }
-        } catch {
-          // ignore stats errors
-        }
-      }
-      
-      // Show success message
-      showToast({
-        message: response.data.shareableLink
-          ? 'Message created successfully'
-          : 'Message created but unable to generate link. Please check your dashboard',
-        type: response.data.shareableLink ? 'success' : 'warning',
+      const { id, shareableLink } = response.data;
+      const result = await createMissingLinks({
+        id: id || '',
+        shareableLink: shareableLink || '',
+        requested: data.createOneTimeLink ? data.oneTimeLinkCount : 0,
+        created: 0,
+        links: [],
+        listUnavailable: false,
       });
+      setCreatedMessage(result);
+
+      if (!shareableLink) {
+        showToast({ message: 'Message created without a shareable link. Check your dashboard.', type: 'warning' });
+      } else if (result.created < result.requested || result.listUnavailable) {
+        showToast({
+          message: `Message created. ${result.created} of ${result.requested} one-time links confirmed.`,
+          type: 'warning',
+        });
+      } else {
+        showToast({ message: 'Message created successfully', type: 'success' });
+      }
     } catch (error) {
       console.error('Error creating message:', error);
 
@@ -451,27 +461,45 @@ const MessageForm: React.FC<MessageFormProps> = ({ className }) => {
     } finally {
       setIsSubmitting(false);
     }
-  }, [media, mediaType, user, createOneTimeLink, oneTimeLinkCount]);
-  
+  }, [media, mediaType, user]);
+
+  const retryLinks = async () => {
+    if (!createdMessage?.id || isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      const latest = await refreshLinks(createdMessage);
+      // Never issue more POSTs when we cannot establish how many links already exist.
+      if (latest.listUnavailable || latest.created >= latest.requested || createdMessage.listUnavailable) {
+        setCreatedMessage(latest);
+      } else {
+        setCreatedMessage(await createMissingLinks(latest));
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   // Calculate remaining character count
   const messageValue = watch('message') || '';
   const remainingChars = 500 - messageValue.length;
   
-  // If we have a shareable link, show the link generator instead of the form
-  if (shareableLink) {
+  if (createdMessage) {
     return (
       <LinkGenerator
-        shareableLink={shareableLink}
+        shareableLink={createdMessage.shareableLink}
         hasPasscode={hasPasscode}
         passcode={passcode}
-        messageId={createdMessageId}
-        initialStats={linkStats}
-        initialLinks={links}
+        links={createdMessage.links}
+        requested={createdMessage.requested}
+        created={createdMessage.created}
+        listUnavailable={createdMessage.listUnavailable}
+        onRetry={createdMessage.id ? retryLinks : undefined}
+        isRetrying={isSubmitting}
         className={className}
       />
     );
   }
-  
+
   return (
     <>
       {isMessageLimitReached && user && ( // Added user check for safety, though isMessageLimitReached already implies user exists
