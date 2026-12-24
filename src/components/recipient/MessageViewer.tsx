@@ -76,7 +76,11 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
   const mediaUrl = useMemo(() => {
     if (!originalUrl) return '';
     const url = getTransformedCloudinaryUrl(originalUrl, normalizedMessage.fileSizeInBytes || 0);
-    return mediaRetryCount ? url + (url.includes('?') ? '&' : '?') + 'retry=' + mediaRetryCount : url;
+    if (!mediaRetryCount) return url;
+    // A video fragment (e.g. #t=5) stays in the browser. Put the retry in the request.
+    const [requestUrl] = url.split('#', 1);
+    const separator = requestUrl.includes('?') ? '&' : '?';
+    return `${requestUrl}${separator}retry=${mediaRetryCount}${url.slice(requestUrl.length)}`;
   }, [originalUrl, normalizedMessage.fileSizeInBytes, mediaRetryCount]);
 
   const [sessionId] = useState(() => {
@@ -130,7 +134,7 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
     setIsUploading(true);
     try {
       const response = await reactionsApi.uploadVideoToReaction(recording.id, recording.blob);
-      if (response.data?.success === false) throw new Error('Reaction upload rejected');
+      if (response.data?.success !== true) throw new Error('Reaction upload unconfirmed');
       setPendingReaction(null);
       setIsReactionRecorded(true);
       toast.success('Reaction uploaded successfully');

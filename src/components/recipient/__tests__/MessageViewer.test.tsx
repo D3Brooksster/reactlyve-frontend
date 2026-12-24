@@ -27,11 +27,11 @@ jest.mock('../WebcamRecorder', () => {
   };
 });
 
-async function openMessage(mediaType?: 'image' | 'video') {
+async function openMessage(mediaType?: 'image' | 'video', mediaUrl = 'https://example.com/media') {
   (api.get as jest.Mock)
     .mockResolvedValueOnce({ data: { id: 'message' } })
     .mockResolvedValueOnce({
-      data: { id: 'message', content: 'Hello', mediaType, imageUrl: mediaType && 'https://example.com/media' },
+      data: { id: 'message', content: 'Hello', mediaType, imageUrl: mediaType && mediaUrl },
     });
   (reactionsApi.init as jest.Mock).mockResolvedValue({ data: { reactionId: 'rx' } });
   render(
@@ -49,19 +49,24 @@ async function finishRecording() {
 }
 
 beforeEach(() => {
+  jest.clearAllMocks();
   jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
 });
 afterEach(() => { jest.restoreAllMocks(); });
 
-it('retries the original recording without starting a second reaction or announcing early success', async () => {
+it.each(['network error', 'missing confirmation'])('retries the original recording after %s without announcing early success', async failure => {
   const upload = reactionsApi.uploadVideoToReaction as jest.Mock;
   let confirm!: () => void;
-  upload.mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(
+  if (failure === 'network error') upload.mockRejectedValueOnce(new Error('offline'));
+  else upload.mockResolvedValueOnce({ data: {} });
+  upload.mockReturnValueOnce(
     new Promise(resolve => { confirm = () => resolve({ data: { success: true } }); })
   );
   await openMessage();
   await finishRecording();
-  fireEvent.click(await screen.findByText('Retry upload'));
+  const retry = await screen.findByText('Retry upload');
+  expect(screen.queryByText('Record Video Reply')).not.toBeInTheDocument();
+  fireEvent.click(retry);
   expect(upload).toHaveBeenCalledTimes(2);
   expect(upload.mock.calls[0][0]).toBe('rx');
   expect(upload.mock.calls[1][0]).toBe('rx');
@@ -84,13 +89,18 @@ it('allows a rejected recording to be discarded without marking it as uploaded',
   expect(toast.success).not.toHaveBeenCalled();
 });
 
-it.each(['image', 'video'] as const)('bounds persistent %s preload errors to one attempt and three manual retries', async type => {
+function trackPreloads(type: 'image' | 'video') {
   const requests: (HTMLImageElement | HTMLVideoElement)[] = [];
   const prototype = type === 'image' ? HTMLImageElement.prototype : HTMLMediaElement.prototype;
   jest.spyOn(prototype, 'src', 'set').mockImplementation(function (this: HTMLImageElement | HTMLVideoElement, value: string) {
     this.setAttribute('src', value);
     requests.push(this);
   });
+  return requests;
+}
+
+it.each(['image', 'video'] as const)('bounds persistent %s preload errors to one attempt and three manual retries', async type => {
+  const requests = trackPreloads(type);
   await openMessage(type);
   for (let attempt = 0; attempt <= 3; attempt++) {
     await waitFor(() => expect(requests).toHaveLength(attempt + 1));
@@ -102,6 +112,27 @@ it.each(['image', 'video'] as const)('bounds persistent %s preload errors to one
   expect(screen.getByRole('alert')).toHaveTextContent('after 3 retries');
   expect(screen.queryByText('Retry')).not.toBeInTheDocument();
   expect(requests).toHaveLength(4);
+});
+
+it('shares the retry limit across video preload and playback and preserves the media fragment', async () => {
+  const src = 'https://example.com/movie.mp4?quality=high';
+  const requests = trackPreloads('video');
+  (reactionsApi.uploadVideoToReaction as jest.Mock).mockResolvedValueOnce({ data: { success: true } });
+  await openMessage('video', src + '#t=5');
+  await waitFor(() => expect(requests).toHaveLength(1));
+  fireEvent.error(requests[0]);
+  fireEvent.click(screen.getByText('Retry'));
+  await finishRecording();
+  await screen.findByText('Record Video Reply');
+
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const video = document.querySelector('video')!;
+    expect(video).toHaveAttribute('src', `${src}&retry=${attempt}#t=5`);
+    fireEvent.error(video);
+    if (attempt < 3) fireEvent.click(screen.getByText('Retry'));
+  }
+  expect(screen.getByRole('alert')).toHaveTextContent('after 3 retries');
+  expect(screen.queryByText('Retry')).not.toBeInTheDocument();
 });
 
 it('keeps the retry URL on success and shows the final error after the countdown', async () => {

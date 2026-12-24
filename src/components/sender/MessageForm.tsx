@@ -283,8 +283,19 @@ interface CreatedMessage {
 async function refreshLinks(result: CreatedMessage): Promise<CreatedMessage> {
   try {
     const { data } = await messageLinksApi.list(result.id);
-    if (!Array.isArray(data.links)) return { ...result, listUnavailable: true };
-    const links: MessageLink[] = data.links.filter((link: MessageLink) => link.onetime);
+    if (data?.success === false || !Array.isArray(data?.links)) {
+      return { ...result, listUnavailable: true };
+    }
+    // Duplicate rows refer to the same URL. If an ID is missing, refresh before retrying.
+    const byId = new Map<string, MessageLink>();
+    for (const link of data.links) {
+      if (!link.onetime) continue;
+      if (typeof link.id !== 'string' || !link.id.trim()) {
+        return { ...result, listUnavailable: true };
+      }
+      byId.set(link.id, link);
+    }
+    const links = Array.from(byId.values());
     // A timed-out POST may have succeeded. Count confirmed links before retrying.
     const created = Math.max(result.created, Math.min(links.length, result.requested));
     return { ...result, links, created, listUnavailable: links.length < created };
@@ -410,6 +421,10 @@ const MessageForm: React.FC<MessageFormProps> = ({ className }) => {
 
       // Call API to create message with FormData
       const response = await messagesApi.createWithFormData(formData);
+      if (response.data?.success === false) {
+        showToast({ message: MESSAGE_ERRORS.CREATE_FAILED, type: 'error' });
+        return;
+      }
       const { id, shareableLink } = response.data;
       const result = await createMissingLinks({
         id: id || '',
