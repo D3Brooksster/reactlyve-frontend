@@ -1,14 +1,30 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 
-const ScrollToTop: React.FC = () => {
-  const { pathname } = useLocation();
+export default function ScrollToTop() {
+  const { pathname, hash } = useLocation();
 
   useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [pathname]);
+    if (!hash) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      return;
+    }
 
-  return null; // This component does not render anything
-};
+    // A hash target can mount after its lazy-loaded route.
+    function scrollToTarget() {
+      const target = document.getElementById(hash.slice(1));
+      if (!target) return false;
+      target.scrollIntoView({ block: 'start' });
+      return true;
+    }
 
-export default ScrollToTop;
+    if (scrollToTarget()) return;
+    const observer = new MutationObserver(() => {
+      if (scrollToTarget()) observer.disconnect();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [pathname, hash]);
+
+  return null;
+}

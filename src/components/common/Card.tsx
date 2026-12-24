@@ -29,14 +29,14 @@ const Card: React.FC<CardProps> = ({
   const shadowClasses = {
     none: '',
     sm: 'shadow-sm',
-    md: 'shadow',
+    md: 'shadow-panel',
     lg: 'shadow-md',
   };
 
   return (
     <div
       className={classNames(
-        'overflow-hidden rounded-lg border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-850',
+        'overflow-hidden rounded-2xl border border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-850',
         shadowClasses[shadow],
         hoverable && 'transition-shadow hover:shadow-lg',
         className || ''
@@ -50,25 +50,16 @@ const Card: React.FC<CardProps> = ({
           )}
         >
           {title && (
-            <h3 className="text-lg font-medium leading-6 text-neutral-900 dark:text-white">
+            <h3 className="text-lg font-bold leading-6 text-neutral-900 dark:text-white">
               {title}
             </h3>
           )}
           {subtitle && (
-            <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-              {subtitle}
-            </p>
+            <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">{subtitle}</p>
           )}
         </div>
       )}
-      <div
-        className={classNames(
-          'px-6 py-4',
-          bodyClassName || ''
-        )}
-      >
-        {children}
-      </div>
+      <div className={classNames('px-6 py-4', bodyClassName || '')}>{children}</div>
       {footer && (
         <div
           className={classNames(

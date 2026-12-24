@@ -1,449 +1,320 @@
-import { FFmpeg, FileData } from '@ffmpeg/ffmpeg';
+import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { fetchFile, toBlobURL } from '@ffmpeg/util';
-import React, { useState, useRef, useCallback, useEffect } from 'react';
-import { X, Upload, Check, AlertTriangle } from 'lucide-react';
+import { useState, useRef, useEffect } from 'react';
+import { Check, ImagePlus, X } from 'lucide-react';
 import { classNames } from '../../utils/classNames';
 
+type MediaType = 'image' | 'video';
+
 interface MediaUploaderProps {
-  onMediaSelect: (file: File | null) => void;
-  onError: (message: string) => void;
+  onMediaSelect: (file: File | null, type?: MediaType) => void;
+  onProcessingChange: (processing: boolean) => void;
   maxSizeMB?: number;
-  disabled?: boolean; // Add this line
+  disabled?: boolean;
 }
 
 const FFMPEG_CORE_BASE_URL = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm';
-const COMPRESSION_THRESHOLD_BYTES = 20 * 1024 * 1024; // 20MB
+const COMPRESSION_THRESHOLD_BYTES = 20 * 1024 * 1024;
+const MAX_VIDEO_SECONDS = 30;
 
-const MediaUploader: React.FC<MediaUploaderProps> = ({
-  onMediaSelect,
-  onError,
-  maxSizeMB = 100, // Default max size is 100MB
-  disabled = false, // Add this and default to false
-}) => {
-  const ffmpegRef = useRef(new FFmpeg());
-  const [isCompressing, setIsCompressing] = useState<boolean>(false);
-  const [compressionProgress, setCompressionProgress] = useState<number>(0);
-  const [selectedMedia, setSelectedMedia] = useState<File | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
-  const [isVideo, setIsVideo] = useState<boolean>(false);
-  const [isDragging, setIsDragging] = useState<boolean>(false);
-  const [isFFmpegReady, setIsFFmpegReady] = useState<boolean>(false);
-  const [ffmpegLoadError, setFfmpegLoadError] = useState<string | null>(null);
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // Convert MB to bytes
-  const maxSizeBytes = maxSizeMB * 1024 * 1024;
-
-  useEffect(() => {
-    const ffmpegInstance = ffmpegRef.current;
-    return () => {
-      if (ffmpegInstance && ffmpegInstance.loaded) {
-        ffmpegInstance.terminate();
-        setIsFFmpegReady(false); // Reset ready state
-      }
+function readDuration(file: File): Promise<number | null> {
+  return new Promise(resolve => {
+    const video = document.createElement('video');
+    const url = URL.createObjectURL(file);
+    const finish = (duration: number | null) => {
+      URL.revokeObjectURL(url);
+      resolve(duration);
     };
-  }, []); // Empty dependency array means this runs once on mount and cleanup on unmount
+    video.preload = 'metadata';
+    video.onloadedmetadata = () => finish(video.duration);
+    video.onerror = () => finish(null);
+    video.src = url;
+  });
+}
 
-  const loadFFmpeg = useCallback(async () => {
-    setFfmpegLoadError(null);
-    if (ffmpegRef.current && ffmpegRef.current.loaded) {
-      setIsFFmpegReady(true);
-      return true;
-    }
-    try {
-      ffmpegRef.current = new FFmpeg(); // Ensure a fresh instance if not already loaded or if previous load failed
-      const ffmpeg = ffmpegRef.current;
-      const coreURL = await toBlobURL(`${FFMPEG_CORE_BASE_URL}/ffmpeg-core.js`, 'text/javascript');
-      const wasmURL = await toBlobURL(`${FFMPEG_CORE_BASE_URL}/ffmpeg-core.wasm`, 'application/wasm');
-      await ffmpeg.load({ coreURL, wasmURL });
-      setIsFFmpegReady(true);
-      // Setup listeners once after successful load
-      ffmpeg.on('progress', ({ progress }) => {
-        setCompressionProgress(progress < 0 ? 0 : progress > 1 ? 1 : progress);
-      });
-      ffmpeg.on('log', (_logEntry) => {
-        // Potentially handle specific log messages if needed for non-error states
-        // For now, we are removing the console.error for FFmpeg internal logs.
-        // if (typeof logEntry.message === 'string' && logEntry.message.toLowerCase().includes('error')) {
-        //     console.error(`FFmpeg Error Log: ${logEntry.message}`);
-        // }
-      });
-      return true;
-    } catch (error) {
-      console.error('Failed to load FFmpeg (loadFFmpeg):', error);
-      setFfmpegLoadError('Failed to load FFmpeg. Video compression will not be available.');
-      setIsFFmpegReady(false);
-      return false;
-    }
-  }, []);
-
-
-  const checkVideoMetadata = async (
-    f: File
-  ): Promise<'ok' | 'duration' | 'error'> => {
-    return new Promise(resolve => {
-      const videoEl = document.createElement('video');
-      videoEl.preload = 'metadata';
-      const url = URL.createObjectURL(f);
-      videoEl.onloadedmetadata = () => {
-        URL.revokeObjectURL(url);
-        // Metadata successfully loaded
-        if (videoEl.duration > 30) {
-          onError('Video duration cannot exceed 30 seconds.');
-          if (fileInputRef.current) {
-            fileInputRef.current.value = '';
-          }
-          setSelectedMedia(null);
-          setPreview(null);
-          setIsVideo(false);
-          onMediaSelect(null);
-          resolve('duration');
-        } else {
-          resolve('ok');
-        }
-      };
-      videoEl.onerror = () => {
-        URL.revokeObjectURL(url);
-        // Failed to load metadata
-        resolve('error');
-      };
-      videoEl.src = url;
+async function convertVideo(
+  file: File,
+  signal: AbortSignal,
+  onProgress: (percent: number) => void
+) {
+  const ffmpeg = new FFmpeg();
+  const stop = () => ffmpeg.terminate();
+  signal.addEventListener('abort', stop);
+  let coreURL: string | undefined;
+  let wasmURL: string | undefined;
+  try {
+    coreURL = await toBlobURL(`${FFMPEG_CORE_BASE_URL}/ffmpeg-core.js`, 'text/javascript');
+    signal.throwIfAborted();
+    wasmURL = await toBlobURL(`${FFMPEG_CORE_BASE_URL}/ffmpeg-core.wasm`, 'application/wasm');
+    signal.throwIfAborted();
+    await ffmpeg.load({ coreURL, wasmURL });
+    ffmpeg.on('progress', ({ progress }) => {
+      if (!signal.aborted) onProgress(Math.round(Math.max(0, Math.min(1, progress)) * 100));
     });
+    const input = 'input.' + file.name.split('.').pop();
+    await ffmpeg.writeFile(input, await fetchFile(file));
+    const status = await ffmpeg.exec([
+      '-i',
+      input,
+      '-vf',
+      "scale='if(gt(iw,ih),1280,-2)':'if(gt(iw,ih),-2,1280)'",
+      '-c:v',
+      'libx264',
+      '-crf',
+      '28',
+      '-preset',
+      'ultrafast',
+      '-movflags',
+      '+faststart',
+      '-loglevel',
+      'error',
+      'output.mp4',
+    ]);
+    if (status !== 0) throw new Error('Conversion failed');
+    const output = await ffmpeg.readFile('output.mp4');
+    if (!(output instanceof Uint8Array) || !output.length) throw new Error('Invalid video');
+    return new File([output], file.name.replace(/\.[^/.]+$/, '_c.mp4'), { type: 'video/mp4' });
+  } finally {
+    signal.removeEventListener('abort', stop);
+    ffmpeg.terminate();
+    if (coreURL) URL.revokeObjectURL(coreURL);
+    if (wasmURL) URL.revokeObjectURL(wasmURL);
+  }
+}
+
+const MediaUploader = ({
+  onMediaSelect,
+  onProcessingChange,
+  maxSizeMB = 100,
+  disabled = false,
+}: MediaUploaderProps) => {
+  const input = useRef<HTMLInputElement>(null);
+  const processing = useRef<AbortController | null>(null);
+  const [pendingName, setPendingName] = useState('');
+  const [progress, setProgress] = useState<number | null>(null);
+  const [selected, setSelected] = useState<{ file: File; url: string; type: MediaType } | null>(
+    null
+  );
+  const [dragging, setDragging] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => () => processing.current?.abort(), []);
+  useEffect(
+    () => () => {
+      if (selected) URL.revokeObjectURL(selected.url);
+    },
+    [selected]
+  );
+
+  const reset = () => {
+    processing.current?.abort();
+    processing.current = null;
+    setPendingName('');
+    setProgress(null);
+    onProcessingChange(false);
+    setSelected(null);
+    onMediaSelect(null);
   };
 
-  const convertWithFFmpeg = async (videoFile: File): Promise<File> => {
-    if (preview) URL.revokeObjectURL(preview);
-    setIsCompressing(true);
-    setCompressionProgress(0);
-    setSelectedMedia(videoFile);
-    const tempPreview = URL.createObjectURL(videoFile);
-    setPreview(tempPreview);
-    setIsVideo(true);
-    try {
-      const ffmpegLoaded = await loadFFmpeg();
-      if (!ffmpegLoaded || !ffmpegRef.current || !ffmpegRef.current.loaded) {
-        throw new Error('FFmpeg not ready');
-      }
-      const ffmpeg = ffmpegRef.current;
-      const safeInputFileName = 'input.' + videoFile.name.split('.').pop();
-      const outputFileName = safeInputFileName.replace(/\.[^/.]+$/, '') + '_converted.mp4';
-      await ffmpeg.writeFile(safeInputFileName, await fetchFile(videoFile));
-      const ffmpegCommand = [
-        '-i',
-        safeInputFileName,
-        '-vf',
-        "scale='if(gt(iw,ih),1280,-2)':'if(gt(iw,ih),-2,1280)'",
-        '-c:v',
-        'libx264',
-        '-crf',
-        '28',
-        '-preset',
-        'ultrafast',
-        '-movflags',
-        '+faststart',
-        '-loglevel',
-        'error',
-        outputFileName,
-      ];
-      await ffmpeg.exec(ffmpegCommand);
-
-      const fileData: FileData = await ffmpeg.readFile(outputFileName);
-
-      if (!(fileData instanceof Uint8Array)) {
-        throw new Error('Invalid FFmpeg output');
-      }
-
-      const processedFile = new File([fileData], videoFile.name.replace(/\.[^/.]+$/, '_c.mp4'), { type: 'video/mp4' });
-
-      if (ffmpeg && ffmpeg.loaded) {
-        try {
-          await ffmpeg.deleteFile(safeInputFileName);
-          await ffmpeg.deleteFile(outputFileName);
-        } catch {
-          /* ignore */
-        }
-      }
-
-      URL.revokeObjectURL(tempPreview);
-      const processedPreview = URL.createObjectURL(processedFile);
-      setPreview(processedPreview);
-      setSelectedMedia(processedFile);
-      onMediaSelect(processedFile);
-      setIsVideo(true);
-      return processedFile;
-    } finally {
-      setIsCompressing(false);
-      setCompressionProgress(0);
-    }
-  };
-
-
-  const handleMediaSelect = useCallback(async (file: File | null) => {
-    if (!file) {
-      if (preview) URL.revokeObjectURL(preview);
-      setSelectedMedia(null);
-      setPreview(null);
-      setIsVideo(false);
-      onMediaSelect(null);
-      return;
-    }
-
-    if (file.size > maxSizeBytes) {
-      onError(`File size exceeds the ${maxSizeMB}MB limit`);
+  const selectFile = async (file?: File) => {
+    if (!file || disabled || processing.current) return;
+    setError('');
+    if (file.size > maxSizeMB * 1024 * 1024) {
+      setError(`Choose a file smaller than ${maxSizeMB} MB.`);
       return;
     }
 
     const ext = file.name.split('.').pop()?.toLowerCase() || '';
-    const videoExtensions = ['mov', 'mkv', 'avi', 'mp4', 'webm', 'hvec', 'hevc'];
-    const convertVideoExtensions = ['mov', 'hvec', 'hevc'];
-    const unsupportedImageExtensions = ['heic', 'heif', 'heics', 'heifs'];
-
-    const isVideoFile =
-      file.type.startsWith('video/') || videoExtensions.includes(ext);
-    const isImageFile =
-      (file.type.startsWith('image/') || file.type === '') &&
-      !unsupportedImageExtensions.includes(ext);
-
-    if (!isVideoFile && !isImageFile) {
-      onError('Only image or video files are allowed');
+    const isVideo =
+      file.type.startsWith('video/') ||
+      ['mov', 'mkv', 'avi', 'mp4', 'webm', 'hvec', 'hevc'].includes(ext);
+    if (!isVideo) {
+      const isImage =
+        file.type.startsWith('image/') ||
+        (!file.type && ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'bmp'].includes(ext));
+      if (!isImage || ['heic', 'heif', 'heics', 'heifs'].includes(ext)) {
+        setError('Choose a supported image or video, such as a JPG, PNG or MP4.');
+        return;
+      }
+      setSelected({ file, type: 'image', url: URL.createObjectURL(file) });
+      onMediaSelect(file, 'image');
       return;
     }
 
-    if (!isVideoFile) {
-      if (unsupportedImageExtensions.includes(ext)) {
-        onError('Unsupported image format.');
+    // Submit only after confirming the final file is playable and within the duration limit.
+    const controller = new AbortController();
+    const { signal } = controller;
+    processing.current = controller;
+    setPendingName(file.name);
+    onProcessingChange(true);
+    try {
+      let ready = file;
+      let duration = await readDuration(file);
+      if (signal.aborted) return;
+      if (duration != null && duration > MAX_VIDEO_SECONDS) {
+        setError(`Choose a video up to ${MAX_VIDEO_SECONDS} seconds long.`);
         return;
       }
-      if (preview) URL.revokeObjectURL(preview);
-      setIsVideo(false);
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setPreview(reader.result as string);
-      };
-      reader.readAsDataURL(file);
-      setSelectedMedia(file);
-      onMediaSelect(file);
-      return;
+      if (
+        duration === null ||
+        ['mov', 'hvec', 'hevc'].includes(ext) ||
+        file.size > COMPRESSION_THRESHOLD_BYTES
+      ) {
+        setProgress(0);
+        ready = await convertVideo(file, signal, setProgress);
+        if (signal.aborted) return;
+        duration = await readDuration(ready);
+        if (signal.aborted) return;
+      }
+      if (duration === null || !Number.isFinite(duration)) {
+        setError('We couldn’t read this video. Try an MP4 file.');
+        return;
+      }
+      if (duration > MAX_VIDEO_SECONDS) {
+        setError(`Choose a video up to ${MAX_VIDEO_SECONDS} seconds long.`);
+        return;
+      }
+      setSelected({ file: ready, type: 'video', url: URL.createObjectURL(ready) });
+      onMediaSelect(ready, 'video');
+    } catch {
+      if (!signal.aborted) setError('We couldn’t prepare this video. Try a smaller MP4 file.');
+    } finally {
+      if (!signal.aborted) {
+        processing.current = null;
+        setPendingName('');
+        setProgress(null);
+        onProcessingChange(false);
+      }
     }
+  };
 
-    let processedFile = file;
-    let meta = await checkVideoMetadata(processedFile);
-    if (meta === 'duration') {
-      return;
-    }
-    if (meta === 'error') {
-      try {
-        processedFile = await convertWithFFmpeg(processedFile);
-      } catch {
-        onError('Could not read video metadata.');
-        return;
-      }
-      meta = await checkVideoMetadata(processedFile);
-      if (meta !== 'ok') {
-        onError('Could not read video metadata.');
-        return;
-      }
-    }
-
-    if (convertVideoExtensions.includes(ext) && processedFile === file) {
-      try {
-        processedFile = await convertWithFFmpeg(processedFile);
-      } catch {
-        return;
-      }
-      meta = await checkVideoMetadata(processedFile);
-      if (meta !== 'ok') {
-        onError('Could not read video metadata.');
-        return;
-      }
-    }
-
-    if (processedFile.size > COMPRESSION_THRESHOLD_BYTES && processedFile === file) {
-      try {
-        processedFile = await convertWithFFmpeg(processedFile);
-      } catch {
-        return;
-      }
-      // convertWithFFmpeg already sets preview and selected file
-    } else if (processedFile === file) {
-      if (preview) URL.revokeObjectURL(preview);
-      const directPreviewUrl = URL.createObjectURL(processedFile);
-      setPreview(directPreviewUrl);
-      setSelectedMedia(processedFile);
-      onMediaSelect(processedFile);
-      setIsVideo(true);
-      setIsCompressing(false);
-      setCompressionProgress(0);
-    }
-  }, [maxSizeBytes, maxSizeMB, onError, onMediaSelect, preview, loadFFmpeg]);
-  
-  const handleBrowseClick = useCallback(() => {
-    if (fileInputRef.current) {
-      fileInputRef.current.click();
-    }
-  }, []);
-  
-  const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0] || null;
-    handleMediaSelect(file);
-  }, [handleMediaSelect]);
-
-  const handleRemove = useCallback(async () => {
-    if (preview) {
-      URL.revokeObjectURL(preview);
-    }
-    const ffmpeg = ffmpegRef.current;
-    if (isCompressing && ffmpeg && ffmpeg.loaded) { // Check ffmpeg.loaded
-      await ffmpeg.terminate();
-      ffmpegRef.current = new FFmpeg(); // Create a new instance for next time
-      setIsFFmpegReady(false); // Mark as not ready
-    }
-    setIsCompressing(false);
-    setCompressionProgress(0);
-    setSelectedMedia(null);
-    setPreview(null);
-    setIsVideo(false);
-    onMediaSelect(null);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
-  }, [isCompressing, onMediaSelect, preview]); // Added isCompressing and preview
-
-  // Drag and drop handlers
-  const handleDragEnter = useCallback((e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(true);
-  }, []);
-  
-  const handleDragLeave = useCallback((e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(false);
-  }, []);
-  
-  const handleDragOver = useCallback((e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-  }, []);
-  
-  const handleDrop = useCallback((e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(false);
-    
-    const file = e.dataTransfer.files?.[0] || null;
-    handleMediaSelect(file);
-  }, [handleMediaSelect]);
-  
   return (
-    <div className="w-full">
+    <div>
       <input
         type="file"
-        ref={fileInputRef}
-        onChange={handleFileChange}
+        ref={input}
+        onChange={event => {
+          void selectFile(event.target.files?.[0]);
+          event.target.value = '';
+        }}
         accept="image/*,video/*"
         className="hidden"
-        name="media"
+        aria-label="Photo or video"
         disabled={disabled}
       />
 
-      {ffmpegLoadError && (
-        <div className="mb-4 flex items-center rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-700 dark:border-red-700 dark:bg-red-900/30 dark:text-red-300">
-          <AlertTriangle className="mr-2 h-5 w-5 flex-shrink-0" />
-          {ffmpegLoadError}
-        </div>
-      )}
-
-      {isCompressing ? (
-        <div className="flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-neutral-300 p-6 dark:border-neutral-700">
-          <p className="mb-2 text-lg font-medium text-neutral-700 dark:text-neutral-300">
-            Compressing video...
-          </p>
-          {selectedMedia && (
-             <p className="mb-2 text-sm text-neutral-500 dark:text-neutral-400 truncate max-w-xs">
-               {selectedMedia.name}
-             </p>
-          )}
-          <div className="w-full bg-neutral-200 rounded-full h-2.5 dark:bg-neutral-700 my-2">
-            <div
-              className="bg-primary-600 h-2.5 rounded-full transition-all duration-150"
-              style={{ width: `${Math.max(0, Math.min(100, Math.round(compressionProgress * 100)))}%` }}
-            ></div>
+      {pendingName ? (
+        <div className="rounded-xl border border-neutral-200 p-5 dark:border-neutral-700">
+          <div role="status">
+            <p className="text-sm font-semibold">
+              {progress === null
+                ? 'Checking your video…'
+                : progress === 0
+                  ? 'Preparing your video…'
+                  : `Compressing video · ${progress}%`}
+            </p>
+            <p className="my-2 truncate text-sm text-neutral-600 dark:text-neutral-400">
+              {pendingName}
+            </p>
           </div>
-          <p className="text-sm text-neutral-500 dark:text-neutral-400">
-            {Math.max(0, Math.min(100, Math.round(compressionProgress * 100)))}%
-          </p>
-        </div>
-      ) : !selectedMedia ? (
-        <div
-          className={classNames(
-            'flex flex-col items-center justify-center rounded-lg border-2 border-dashed p-6 transition-colors',
-            disabled
-              ? 'border-neutral-300 bg-neutral-100 opacity-50 cursor-not-allowed dark:border-neutral-700 dark:bg-neutral-800'
-              : isDragging
-                ? 'border-primary-500 bg-primary-50 dark:border-primary-400 dark:bg-neutral-800'
-                : 'border-neutral-300 hover:border-primary-400 dark:border-neutral-700 dark:hover:border-primary-600'
-          )}
-          onClick={disabled ? undefined : handleBrowseClick}
-          onDragEnter={disabled ? undefined : handleDragEnter}
-          onDragLeave={disabled ? undefined : handleDragLeave}
-          onDragOver={disabled ? undefined : handleDragOver}
-          onDrop={disabled ? undefined : handleDrop}
-          role={disabled ? undefined : "button"}
-          tabIndex={disabled ? -1 : 0}
-        >
-          <Upload
-            className="mb-3 h-10 w-10 text-neutral-400 dark:text-neutral-500"
-            aria-hidden="true"
+          <progress
+            aria-label="Video preparation"
+            className="block h-2 w-full accent-primary-600"
+            max={100}
+            value={progress || undefined}
           />
-          <p className="mb-1 text-sm font-medium text-neutral-700 dark:text-neutral-300">
-            Drag and drop your media here, or{' '}
-            <span className="text-primary-600 dark:text-primary-400">browse</span>
-          </p>
-          <p className="text-xs text-neutral-500 dark:text-neutral-400">
-            Supports images and videos up to {maxSizeMB}MB
-          </p>
-        </div>
-      ) : (
-        // Selected media display UI (existing code, with minor adjustment for status text)
-        <div className="relative rounded-lg border border-neutral-300 p-2 dark:border-neutral-700">
-          <div className="flex items-center space-x-3">
-            {preview && (
-              <div className="h-16 w-16 flex-shrink-0 overflow-hidden rounded bg-neutral-100 dark:bg-neutral-800">
-                {isVideo ? (
-                  <video src={preview} className="h-full w-full object-cover" />
-                ) : (
-                  <img src={preview} alt="Media preview" className="h-full w-full object-cover" />
-                )}
-              </div>
-            )}
-            <div className="flex-1 min-w-0">
-              <p className="truncate text-sm font-medium text-neutral-700 dark:text-neutral-300">
-                {selectedMedia.name}
-              </p>
-              <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                {isVideo ? 'Video' : 'Image'} · {(selectedMedia.size / (1024 * 1024)).toFixed(2)} MB
-              </p>
-              <div className="mt-1 flex items-center">
-                <Check className="mr-1 h-3 w-3 text-green-500" />
-                <span className="text-xs text-green-600 dark:text-green-400">
-                  {isVideo && selectedMedia.name.includes('_c.') ? 'Compressed & ready' : 'Ready to upload'}
-                </span>
-              </div>
-            </div>
-          </div>
           <button
             type="button"
-            onClick={handleRemove}
-            className="absolute right-2 top-2 rounded-full bg-neutral-100 p-1 text-neutral-400 hover:bg-neutral-200 hover:text-neutral-500 dark:bg-neutral-800 dark:text-neutral-500 dark:hover:bg-neutral-700 dark:hover:text-neutral-400"
-            disabled={isCompressing || disabled}
+            className="mt-2 min-h-10 rounded-lg text-sm font-semibold text-primary-700 hover:underline dark:text-primary-300"
+            onClick={reset}
           >
-            <X className="h-4 w-4" aria-hidden="true" />
-            <span className="sr-only">Remove</span>
+            Cancel
           </button>
         </div>
+      ) : selected ? (
+        <div className="overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-700">
+          {selected.type === 'video' ? (
+            <video
+              src={selected.url}
+              aria-label="Video preview"
+              controls
+              playsInline
+              className="max-h-64 w-full bg-black object-contain"
+            />
+          ) : (
+            <img
+              src={selected.url}
+              onError={() => {
+                reset();
+                setError('We couldn’t display this photo. Try a JPG or PNG.');
+              }}
+              className="max-h-64 w-full bg-neutral-50 object-contain dark:bg-neutral-900"
+              alt="Selected photo preview"
+            />
+          )}
+          <div className="flex items-center gap-3 px-4 py-3">
+            <Check
+              size={18}
+              className="shrink-0 text-emerald-700 dark:text-emerald-400"
+              aria-hidden="true"
+            />
+            <div className="min-w-0 grow">
+              <p className="truncate text-sm font-semibold">{selected.file.name}</p>
+              <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                {selected.type === 'image' ? 'Photo' : 'Video'} ·{' '}
+                {(selected.file.size / (1024 * 1024)).toFixed(2)} MB
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={reset}
+              aria-label="Remove attachment"
+              className="rounded-full p-3 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              disabled={disabled}
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className={classNames(
+            'flex min-h-40 w-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed p-5 text-center text-sm transition-colors disabled:opacity-60',
+            dragging
+              ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20'
+              : 'border-neutral-300 bg-neutral-50 hover:border-primary-400 dark:border-neutral-600 dark:bg-neutral-900 dark:hover:border-primary-400'
+          )}
+          onClick={() => input.current?.click()}
+          onDragOver={event => {
+            event.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={event => {
+            event.preventDefault();
+            setDragging(false);
+            void selectFile(event.dataTransfer.files[0]);
+          }}
+          disabled={disabled}
+        >
+          <ImagePlus
+            className="pointer-events-none mb-2 size-7 text-primary-600 dark:text-primary-400"
+            aria-hidden="true"
+          />
+          <span className="pointer-events-none font-semibold">
+            <span className="text-primary-700 dark:text-primary-300">Choose a file</span>
+            <span className="hidden sm:inline"> or drop it here</span>
+          </span>
+          <span className="pointer-events-none text-xs text-neutral-600 dark:text-neutral-400">
+            Up to {maxSizeMB} MB · Videos up to {MAX_VIDEO_SECONDS} seconds
+          </span>
+        </button>
+      )}
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">
+          {error}
+        </p>
       )}
     </div>
   );

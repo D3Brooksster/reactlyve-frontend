@@ -1,272 +1,44 @@
-// import React, { useState, useCallback } from 'react';
-// import { useForm, Controller } from 'react-hook-form';
-// import { zodResolver } from '@hookform/resolvers/zod';
-// import { z } from 'zod';
-// import { messagesApi } from '../../services/api';
-// import { VALIDATION_ERRORS } from '../constants/errorMessages';
-// import { MessageFormData } from '../../types/message';
-// import { classNames } from '../../utils/classNames';
-// import Button from '../common/Button';
-// import ImageUploader from './ImageUploader';
-// import PasscodeCreator from './PasscodeCreator';
-// import LinkGenerator from './LinkGenerator';
-// import { showToast } from '../common/ErrorToast';
-
-// // Form validation schema
-// const messageSchema = z.object({
-//   message: z
-//     .string()
-//     .min(1, VALIDATION_ERRORS.REQUIRED_FIELD)
-//     .max(500, VALIDATION_ERRORS.MESSAGE_TOO_LONG),
-//   hasPasscode: z.boolean().default(false),
-//   passcode: z.string().optional(),
-// });
-
-// type MessageFormValues = z.infer<typeof messageSchema>;
-
-// interface MessageFormProps {
-//   className?: string;
-// }
-
-// const MessageForm: React.FC<MessageFormProps> = ({ className }) => {
-//   const [image, setImage] = useState<File | null>(null);
-//   const [isSubmitting, setIsSubmitting] = useState(false);
-//   const [shareableLink, setShareableLink] = useState<string>('');
-  
-//   // React Hook Form setup
-//   const {
-//     control,
-//     register,
-//     handleSubmit,
-//     setValue,
-//     watch,
-//     formState: { errors, isValid },
-//   } = useForm<MessageFormValues>({
-//     resolver: zodResolver(messageSchema),
-//     mode: 'onChange',
-//     defaultValues: {
-//       message: '',
-//       hasPasscode: false,
-//       passcode: '',
-//     },
-//   });
-  
-//   // Watch form values
-//   const hasPasscode = watch('hasPasscode');
-//   const passcode = watch('passcode');
-  
-//   // Handle image upload
-//   const handleImageSelect = useCallback((file: File | null) => {
-//     setImage(file);
-//   }, []);
-  
-//   // Handle passcode toggle
-//   const handleTogglePasscode = useCallback((enabled: boolean) => {
-//     setValue('hasPasscode', enabled, { shouldValidate: true });
-//     if (!enabled) {
-//       setValue('passcode', '', { shouldValidate: true });
-//     }
-//   }, [setValue]);
-  
-//   // Handle passcode change
-//   const handlePasscodeChange = useCallback((passcode: string) => {
-//     setValue('passcode', passcode, { shouldValidate: true });
-//   }, [setValue]);
-  
-// // Submit form
-// const onSubmit = useCallback(async (data: MessageFormValues) => {
-//     setIsSubmitting(true);
-    
-//     try {
-//       // Prepare form data for API
-//       const formData: MessageFormData = {
-//         message: data.message,
-//         image: image,
-//         hasPasscode: data.hasPasscode,
-//       };
-      
-//       if (data.hasPasscode && data.passcode) {
-//         formData.passcode = data.passcode;
-//       }
-      
-//       // Call API to create message
-//       const response = await messagesApi.create(formData);
-      
-//       // Check if the response contains a URL that could be the shareable link
-//       // Sometimes the backend might name it differently
-//       const possibleLinkKeys = ['shareableLink', 'link', 'url', 'shareLink', 'shareUrl'];
-//       let linkFound = false;
-      
-//       for (const key of possibleLinkKeys) {
-//         if (response.data[key]) {
-//           setShareableLink(response.data[key]);
-//           linkFound = true;
-//           break;
-//         }
-//       }
-      
-//       // Show success message
-//       showToast({
-//         message: linkFound 
-//           ? 'Message created successfully!' 
-//           : 'Message created but unable to generate link. Please check your dashboard.',
-//         type: linkFound ? 'success' : 'warning',
-//       });
-//     } catch (error) {
-//       console.error('Error creating message:', error);
-//       showToast({
-//         message: 'Failed to create message. Please try again.',
-//         type: 'error',
-//       });
-//     } finally {
-//       setIsSubmitting(false);
-//     }
-//   }, [image]);
-  
-//   // Calculate remaining character count
-//   const messageValue = watch('message') || '';
-//   const remainingChars = 500 - messageValue.length;
-  
-//   // If we have a shareable link, show the link generator instead of the form
-//   if (shareableLink) {
-//     return (
-//       <LinkGenerator
-//         shareableLink={shareableLink}
-//         hasPasscode={hasPasscode}
-//         passcode={passcode}
-//         className={className}
-//       />
-//     );
-//   }
-  
-//   return (
-//     <form
-//       onSubmit={handleSubmit(onSubmit)}
-//       className={classNames('space-y-6', className || '')}
-//     >
-//       {/* Message input */}
-//       <div>
-//         <label
-//           htmlFor="message"
-//           className="block text-sm font-medium text-neutral-700 dark:text-neutral-300"
-//         >
-//           Your Surprise Message
-//         </label>
-//         <div className="mt-1">
-//           <Controller
-//             name="message"
-//             control={control}
-//             render={({ field }) => (
-//               <textarea
-//                 {...field}
-//                 id="message"
-//                 rows={5}
-//                 placeholder="Write your surprise message here..."
-//                 className={classNames(
-//                   'block w-full rounded-md border border-neutral-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white sm:text-sm',
-//                   errors.message ? 'border-red-300 dark:border-red-700' : ''
-//                 )}
-//               />
-//             )}
-//           />
-//           {errors.message ? (
-//             <p className="mt-1 text-sm text-red-600 dark:text-red-400">
-//               {errors.message.message}
-//             </p>
-//           ) : (
-//             <p
-//               className={classNames(
-//                 'mt-1 text-right text-sm',
-//                 remainingChars <= 50
-//                   ? 'text-red-600 dark:text-red-400'
-//                   : 'text-neutral-500 dark:text-neutral-400'
-//               )}
-//             >
-//               {remainingChars} characters remaining
-//             </p>
-//           )}
-//         </div>
-//       </div>
-      
-//       {/* Image uploader */}
-//       <div>
-//         <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300">
-//           Add an Image (Optional)
-//         </label>
-//         <div className="mt-1">
-//           <ImageUploader
-//             onImageSelect={handleImageSelect}
-//             onError={(error) => showToast({ message: error, type: 'error' })}
-//           />
-//         </div>
-//       </div>
-      
-//       {/* Passcode creator */}
-//       <div>
-//         <PasscodeCreator
-//           onTogglePasscode={handleTogglePasscode}
-//           onPasscodeChange={handlePasscodeChange}
-//           enabled={hasPasscode}
-//         />
-//       </div>
-      
-//       {/* Submit button */}
-//       <div className="flex justify-end">
-//         <Button
-//           type="submit"
-//           variant="primary"
-//           isLoading={isSubmitting}
-//           disabled={isSubmitting || !isValid}
-//         >
-//           {isSubmitting ? 'Creating Message...' : 'Create Message'}
-//         </Button>
-//       </div>
-//     </form>
-//   );
-// };
-
-// export default MessageForm;
-
-import React, { useState, useCallback } from 'react';
-import { useForm, Controller } from 'react-hook-form';
+import { useState } from 'react';
+import { ArrowRight, PenLine, SlidersHorizontal } from 'lucide-react';
+import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useAuth } from '../../context/AuthContext'; // Added useAuth import
+import { AxiosError } from 'axios';
+import { v4 as uuidv4 } from 'uuid';
+import { useAuth } from '../../context/AuthContext';
 import { messagesApi, messageLinksApi } from '../../services/api';
-import { AxiosError } from 'axios'; // Added import
-import { VALIDATION_ERRORS, MESSAGE_ERRORS } from '../constants/errorMessages'; // Modified import
 import { classNames } from '../../utils/classNames';
+import { VALIDATION_ERRORS, MESSAGE_ERRORS } from '../constants/errorMessages';
 import Button from '../common/Button';
+import { showToast } from '../common/ErrorToast';
 import MediaUploader from './MediaUploader';
 import PasscodeCreator from './PasscodeCreator';
-import LinkGenerator from './LinkGenerator';
-import { showToast } from '../common/ErrorToast';
-import type { MessageLink } from '../../types/message';
-import { v4 as uuidv4 } from 'uuid';
+import LinkGenerator, { type OneTimeLink } from './LinkGenerator';
 
-// Form validation schema
-const messageSchema = z.object({
-  message: z
-    .string()
-    .min(1, VALIDATION_ERRORS.REQUIRED_FIELD)
-    .max(500, VALIDATION_ERRORS.MESSAGE_TOO_LONG),
-  hasPasscode: z.boolean().default(false),
-  passcode: z.string().optional(),
-  reaction_length: z
-    .number()
-    .min(10, VALIDATION_ERRORS.REACTION_LENGTH_MIN)
-    .max(30, VALIDATION_ERRORS.REACTION_LENGTH_MAX)
-    .default(15),
-  createOneTimeLink: z.boolean().default(false),
-  oneTimeLinkCount: z
-    .number()
-    .min(1)
-    .max(20)
-    .default(1),
-});
+const MIN_PASSCODE_LENGTH = 4;
+const MAX_MESSAGE_LENGTH = 500;
 
-type MessageFormInput = z.input<typeof messageSchema>;
-type MessageFormValues = z.output<typeof messageSchema>;
+const messageSchema = z
+  .object({
+    message: z
+      .string()
+      .max(MAX_MESSAGE_LENGTH, VALIDATION_ERRORS.MESSAGE_TOO_LONG)
+      .refine(value => value.trim().length > 0, VALIDATION_ERRORS.REQUIRED_FIELD),
+    hasPasscode: z.boolean(),
+    passcode: z.string(),
+    reaction_length: z
+      .number()
+      .min(10, VALIDATION_ERRORS.REACTION_LENGTH_MIN)
+      .max(30, VALIDATION_ERRORS.REACTION_LENGTH_MAX),
+    linkType: z.enum(['reusable', 'one-time']),
+    oneTimeLinkCount: z.number().int().min(1).max(20),
+  })
+  .refine(
+    ({ hasPasscode, passcode }) => !hasPasscode || passcode.trim().length >= MIN_PASSCODE_LENGTH,
+    { path: ['passcode'], message: VALIDATION_ERRORS.PASSCODE_TOO_SHORT }
+  );
+
+type MessageFormValues = z.infer<typeof messageSchema>;
 
 interface MessageFormProps {
   className?: string;
@@ -278,8 +50,21 @@ interface CreatedMessage {
   requested: number;
   created: number;
   pendingKeys: string[];
-  links: MessageLink[];
+  links: OneTimeLink[];
   listUnavailable: boolean;
+}
+
+// The primary URL can be relative when the API serves the frontend on the same origin.
+function primaryLink(value: unknown) {
+  if (typeof value !== 'string' || !value.trim()) return;
+  try {
+    const url = new URL(value, window.location.origin);
+    if (!['http:', 'https:'].includes(url.protocol)) return;
+    const id = url.pathname.match(/\/(?:m|view)\/([^/]+)\/?$/)?.[1];
+    return id ? { id, url: url.href } : undefined;
+  } catch {
+    return;
+  }
 }
 
 async function refreshLinks(result: CreatedMessage): Promise<CreatedMessage> {
@@ -289,13 +74,23 @@ async function refreshLinks(result: CreatedMessage): Promise<CreatedMessage> {
       return { ...result, listUnavailable: true };
     }
     // Duplicate rows refer to the same URL. If an ID is missing, refresh before retrying.
-    const byId = new Map<string, MessageLink>();
+    const knownURLs = new Map(result.links.map(link => [link.id, link.url]));
+    const byId = new Map<string, OneTimeLink>();
     for (const link of data.links) {
-      if (!link.onetime) continue;
+      if (link.onetime !== true) continue;
       if (typeof link.id !== 'string' || !link.id.trim()) {
         return { ...result, listUnavailable: true };
       }
-      byId.set(link.id, link);
+      byId.set(link.id, {
+        id: link.id,
+        url:
+          knownURLs.get(link.id) ?? `${window.location.origin}/view/${encodeURIComponent(link.id)}`,
+        viewed: link.linkViewed ?? link.viewed,
+      });
+    }
+    // A stale list should not make a URL disappear or trigger new writes.
+    if (result.links.some(link => !byId.has(link.id))) {
+      return { ...result, listUnavailable: true };
     }
     const links = Array.from(byId.values());
     // A timed-out POST may have succeeded. Count confirmed links before retrying.
@@ -307,7 +102,7 @@ async function refreshLinks(result: CreatedMessage): Promise<CreatedMessage> {
 }
 
 async function createMissingLinks(result: CreatedMessage): Promise<CreatedMessage> {
-  if (!result.id || !result.requested) return result;
+  if (!result.id || !result.pendingKeys.length) return result;
   const pendingKeys: string[] = [];
   for (const key of result.pendingKeys) {
     try {
@@ -322,27 +117,26 @@ async function createMissingLinks(result: CreatedMessage): Promise<CreatedMessag
   return refreshLinks({ ...result, pendingKeys, created });
 }
 
-const MessageForm: React.FC<MessageFormProps> = ({ className }) => {
-  const { user } = useAuth(); // Get user from AuthContext
-
-  const isMessageLimitReached = !!(user &&
-    user.maxMessagesPerMonth !== null &&
+const MessageForm = ({ className }: MessageFormProps) => {
+  const { user } = useAuth();
+  const isMessageLimitReached = !!(
+    user &&
+    user.maxMessagesPerMonth != null &&
     (user.currentMessagesThisMonth ?? 0) >= user.maxMessagesPerMonth
   );
 
-  const [media, setMedia] = useState<File | null>(null);
-  const [mediaType, setMediaType] = useState<'image' | 'video' | null>(null);
+  const [media, setMedia] = useState<{ file: File; type: 'image' | 'video' } | null>(null);
+  const [isPreparingMedia, setIsPreparingMedia] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdMessage, setCreatedMessage] = useState<CreatedMessage | null>(null);
-
-  // React Hook Form setup
+  const disabled = isMessageLimitReached || isSubmitting;
   const {
-    control,
+    register,
     handleSubmit,
     setValue,
     watch,
     formState: { errors, isValid },
-  } = useForm<MessageFormInput, any, MessageFormValues>({
+  } = useForm<MessageFormValues>({
     resolver: zodResolver(messageSchema),
     mode: 'onChange',
     defaultValues: {
@@ -350,141 +144,86 @@ const MessageForm: React.FC<MessageFormProps> = ({ className }) => {
       hasPasscode: false,
       passcode: '',
       reaction_length: 15,
-      createOneTimeLink: false,
+      linkType: 'reusable',
       oneTimeLinkCount: 1,
     },
   });
-  
-  // Watch form values
-  const hasPasscode = watch('hasPasscode') ?? false;
-  const passcode = watch('passcode');
-  const reactionLengthValue = watch('reaction_length') ?? 15;
-  const createOneTimeLink = watch('createOneTimeLink') ?? false;
-  const oneTimeLinkCount = watch('oneTimeLinkCount') ?? 1;
-  
-  // Handle media upload
-  const handleMediaSelect = useCallback((file: File | null) => {
-    setMedia(file);
-    
-    if (file) {
-      // Determine if it's an image or video based on the file type
-      if (file.type.startsWith('image/')) {
-        setMediaType('image');
-      } else if (file.type.startsWith('video/')) {
-        setMediaType('video');
-      } else {
-        setMediaType(null);
-      }
-    } else {
-      setMediaType(null);
-    }
-  }, []);
-  
-  // Handle passcode toggle
-  const handleTogglePasscode = useCallback((enabled: boolean) => {
-    setValue('hasPasscode', enabled, { shouldValidate: true });
-    if (!enabled) {
-      setValue('passcode', '', { shouldValidate: true });
-    }
-  }, [setValue]);
-  
-  // Handle passcode change
-  const handlePasscodeChange = useCallback((passcode: string) => {
-    setValue('passcode', passcode, { shouldValidate: true });
-  }, [setValue]);
-  
-  // Submit form
-  const onSubmit = useCallback(async (data: MessageFormValues) => {
+
+  const { message, hasPasscode, passcode, reaction_length, linkType, oneTimeLinkCount } = watch();
+
+  const onSubmit = async (data: MessageFormValues) => {
+    if (disabled || isPreparingMedia) return;
     setIsSubmitting(true);
-    
+
     try {
-      // Create a FormData object for multipart/form-data submission
       const formData = new FormData();
-      
-      // Add text data
       formData.append('content', data.message);
       formData.append('hasPasscode', data.hasPasscode.toString());
-      
-      // Add media file if exists - use key 'media' to match what the backend expects
       if (media) {
-        formData.append('media', media);
-        // Also send mediaType to help the backend
-        formData.append('mediaType', mediaType || '');
-        formData.append('mediaSize', media.size.toString());
+        formData.append('media', media.file);
+        formData.append('mediaType', media.type);
+        formData.append('mediaSize', media.file.size.toString());
       }
-      
-      // Add passcode if enabled
-      if (data.hasPasscode && data.passcode) {
+      if (data.hasPasscode) {
         formData.append('passcode', data.passcode);
       }
-
-      // Add reaction length
       formData.append('reaction_length', data.reaction_length.toString());
-      formData.append('onetime', 'false');
-      
+      const oneTimeOnly = data.linkType === 'one-time';
+      formData.append('onetime', String(oneTimeOnly));
+      if (oneTimeOnly) formData.append('singleUseOnly', 'true');
 
-      // Call API to create message with FormData
       const response = await messagesApi.createWithFormData(formData);
       if (response.data?.success === false) {
         showToast({ message: MESSAGE_ERRORS.CREATE_FAILED, type: 'error' });
         return;
       }
-      const { id, shareableLink } = response.data;
-      const requested = data.createOneTimeLink ? data.oneTimeLinkCount : 0;
+      const { id, shareableLink, onetime, singleUseOnly } = response.data;
+      const primary = primaryLink(shareableLink);
+      const matchesSelection = oneTimeOnly
+        ? onetime === true && singleUseOnly === true
+        : onetime !== true && singleUseOnly !== true;
+      // The message and its first link are created together. Never present an unconfirmed
+      // URL or retry message creation after a successful write.
+      const first = matchesSelection ? primary : undefined;
+      const requested = oneTimeOnly ? data.oneTimeLinkCount : 0;
       const message: CreatedMessage = {
         id: id || '',
-        shareableLink: shareableLink || '',
+        shareableLink: !oneTimeOnly && first ? first.url : '',
         requested,
-        created: 0,
-        pendingKeys: Array.from({ length: requested }, () => uuidv4()),
-        links: [],
+        created: oneTimeOnly && first ? 1 : 0,
+        pendingKeys: Array.from({ length: first ? Math.max(0, requested - 1) : 0 }, () => uuidv4()),
+        links: oneTimeOnly && first ? [first] : [],
         listUnavailable: false,
       };
       setCreatedMessage(message);
+      if (!first || !message.pendingKeys.length) return;
       const result = await createMissingLinks(message);
       setCreatedMessage(result);
 
-      if (!shareableLink) {
-        showToast({ message: 'Message created without a shareable link. Check your dashboard.', type: 'warning' });
-      } else if (result.created !== result.requested || result.listUnavailable) {
+      if (result.created !== result.requested || result.listUnavailable) {
         showToast({
           message: `Message created. ${result.created} one-time links confirmed. You requested ${result.requested}.`,
           type: 'warning',
         });
-      } else {
-        showToast({ message: 'Message created successfully', type: 'success' });
       }
     } catch (error) {
-      console.error('Error creating message:', error);
-
       if (error instanceof AxiosError && error.response) {
-        const errorMessage = error.response.data?.error || error.response.data?.message || "";
-        const isLimitError = (error.response.status === 429 || error.response.status === 403) &&
-                             (errorMessage.includes("limit reached") || errorMessage.includes("Message limit reached"));
-
-        if (user?.role === 'guest' && isLimitError) {
+        // Other HTTP errors are shown by the shared interceptor.
+        const detail = error.response.data?.error || error.response.data?.message || '';
+        if (
+          user?.role === 'guest' &&
+          [429, 403].includes(error.response.status) &&
+          /limit reached/i.test(detail)
+        ) {
           showToast({ message: MESSAGE_ERRORS.GUEST_MESSAGE_LIMIT_REACHED, type: 'error' });
-        } else {
-          // For non-guest limit errors or other Axios errors with a response,
-          // assume global interceptor will handle or has handled it.
-          // If global interceptor is not showing a toast for some cases,
-          // and one is desired here, it could be added below.
-          // For now, this 'else' block means we are intentionally not showing a *local* toast here
-          // for non-guest limit errors or other specific Axios errors, relying on global handling.
-          // If error.response.data.error or .message was present but not a "limit" error,
-          // it would also fall here, likely handled by global interceptor.
         }
       } else {
-        // Non-Axios error, or Axios error without a response.
-        showToast({
-          message: MESSAGE_ERRORS.CREATE_FAILED, // Using the constant
-          type: 'error',
-        });
+        showToast({ message: MESSAGE_ERRORS.CREATE_FAILED, type: 'error' });
       }
     } finally {
       setIsSubmitting(false);
     }
-  }, [media, mediaType, user]);
+  };
 
   const retryLinks = async () => {
     if (!createdMessage?.id || isSubmitting) return;
@@ -492,7 +231,11 @@ const MessageForm: React.FC<MessageFormProps> = ({ className }) => {
     try {
       const latest = await refreshLinks(createdMessage);
       // Never issue more POSTs when we cannot establish how many links already exist.
-      if (latest.listUnavailable || latest.created >= latest.requested || createdMessage.listUnavailable) {
+      if (
+        latest.listUnavailable ||
+        latest.created >= latest.requested ||
+        createdMessage.listUnavailable
+      ) {
         setCreatedMessage(latest);
       } else {
         setCreatedMessage(await createMissingLinks(latest));
@@ -502,10 +245,6 @@ const MessageForm: React.FC<MessageFormProps> = ({ className }) => {
     }
   };
 
-  // Calculate remaining character count
-  const messageValue = watch('message') || '';
-  const remainingChars = 500 - messageValue.length;
-  
   if (createdMessage) {
     return (
       <LinkGenerator
@@ -516,7 +255,7 @@ const MessageForm: React.FC<MessageFormProps> = ({ className }) => {
         requested={createdMessage.requested}
         created={createdMessage.created}
         listUnavailable={createdMessage.listUnavailable}
-        onRetry={createdMessage.id ? retryLinks : undefined}
+        onRetry={createdMessage.id && createdMessage.created ? retryLinks : undefined}
         isRetrying={isSubmitting}
         className={className}
       />
@@ -524,191 +263,200 @@ const MessageForm: React.FC<MessageFormProps> = ({ className }) => {
   }
 
   return (
-    <>
-      {isMessageLimitReached && user && ( // Added user check for safety, though isMessageLimitReached already implies user exists
-        <div className="p-3 mb-4 text-sm text-red-700 bg-red-100 rounded-lg dark:bg-red-200 dark:text-red-800" role="alert">
-          {user.role === 'guest' ? MESSAGE_ERRORS.GUEST_MESSAGE_LIMIT_REACHED : MESSAGE_ERRORS.USER_MESSAGE_LIMIT_REACHED}
+    <div className={className}>
+      <h1 className="text-3xl font-bold tracking-tight text-neutral-900 sm:text-4xl dark:text-white">
+        Create a message
+      </h1>
+      <p className="mt-2 text-neutral-600 dark:text-neutral-300">
+        Write your surprise, then choose how to share it.
+      </p>
+      {isMessageLimitReached && (
+        <div
+          className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-900/30 dark:text-amber-200"
+          role="alert"
+        >
+          {user?.role === 'guest'
+            ? MESSAGE_ERRORS.GUEST_MESSAGE_LIMIT_REACHED
+            : MESSAGE_ERRORS.USER_MESSAGE_LIMIT_REACHED}
         </div>
       )}
       <form
         onSubmit={handleSubmit(onSubmit)}
-        className={classNames('space-y-6', className || '')}
-      encType="multipart/form-data"
-    >
-      {/* Message input */}
-      <div>
-        <label
-          htmlFor="message"
-          className="block text-sm font-medium text-neutral-700 dark:text-neutral-300"
-        >
-          Your Surprise Message
-        </label>
-        <div className="mt-1">
-          <Controller
-            name="message"
-            control={control}
-            render={({ field }) => (
-              <textarea
-                {...field}
-                id="message"
-                rows={5}
-                placeholder="Write your surprise message here..."
-                className={classNames(
-                  'block w-full rounded-md border border-neutral-300 shadow-sm focus:border-primary-500 focus:ring-primary-500 dark:border-neutral-700 dark:bg-neutral-800 dark:text-white sm:text-sm',
-                  errors.message ? 'border-red-300 dark:border-red-700' : ''
-                )}
-                disabled={isMessageLimitReached} // Disable textarea
+        className="mt-7 grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-6"
+        encType="multipart/form-data"
+      >
+        <section className="min-w-0 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm sm:p-7 dark:border-neutral-700 dark:bg-neutral-850">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2.5 text-lg font-bold tracking-tight">
+              <PenLine
+                aria-hidden="true"
+                className="size-5 text-primary-600 dark:text-primary-400"
               />
+              <label htmlFor="message">Your Surprise Message</label>
+            </h2>
+            <span
+              id="message-count"
+              className="text-sm text-neutral-500 tabular-nums dark:text-neutral-400"
+            >
+              {message.length} / {MAX_MESSAGE_LENGTH}
+            </span>
+          </div>
+          <textarea
+            {...register('message')}
+            required
+            id="message"
+            maxLength={MAX_MESSAGE_LENGTH}
+            aria-invalid={!!errors.message}
+            aria-describedby={errors.message ? 'message-count message-error' : 'message-count'}
+            rows={6}
+            placeholder="I’ve been waiting to tell you…"
+            className={classNames(
+              'block w-full rounded-xl border px-4 py-3 leading-relaxed placeholder:text-neutral-500 focus:border-primary-500 focus:ring-primary-500 disabled:opacity-60 dark:bg-neutral-900 dark:text-white dark:placeholder:text-neutral-400',
+              errors.message ? 'border-red-500' : 'border-neutral-300 dark:border-neutral-600'
             )}
+            disabled={disabled}
           />
-          {errors.message ? (
-            <p className="mt-1 text-sm text-red-600 dark:text-red-400">
+          {errors.message && (
+            <p
+              id="message-error"
+              role="alert"
+              className="mt-2 text-sm text-red-700 dark:text-red-400"
+            >
               {errors.message.message}
             </p>
-          ) : (
-            <p
-              className={classNames(
-                'mt-1 text-right text-sm',
-                remainingChars <= 50
-                  ? 'text-red-600 dark:text-red-400'
-                  : 'text-neutral-500 dark:text-neutral-400'
-              )}
-            >
-              {remainingChars} characters remaining
-            </p>
           )}
-        </div>
-      </div>
-      
-      {/* Media uploader */}
-      <div>
-        <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300">
-          Add Media (Optional)
-        </label>
-        <div className="mt-1">
+          <h3 className="mt-6 mb-3 text-sm font-semibold">
+            Photo or video{' '}
+            <span className="font-normal text-neutral-500 dark:text-neutral-400">(optional)</span>
+          </h3>
           <MediaUploader
-            onMediaSelect={handleMediaSelect}
-            onError={(error) => showToast({ message: error, type: 'error' })}
-            disabled={isMessageLimitReached} // Disable MediaUploader
+            onMediaSelect={(file, type) => setMedia(file && type ? { file, type } : null)}
+            onProcessingChange={setIsPreparingMedia}
+            disabled={disabled}
           />
-          {media && (
-            <p className="mt-2 text-sm text-green-600">
-              {media.name} selected ({Math.round(media.size / 1024)} KB)
-              {mediaType && <span className="ml-1">({mediaType})</span>}
-            </p>
-          )}
-        </div>
-      </div>
-      
-      {/* Passcode creator */}
-      <div>
-        <PasscodeCreator
-          onTogglePasscode={handleTogglePasscode}
-          onPasscodeChange={handlePasscodeChange}
-          enabled={hasPasscode}
-          disabled={isMessageLimitReached} // Disable PasscodeCreator
-        />
-      </div>
+        </section>
 
-      {/* Create first one-time link option */}
-      <div className="flex items-center">
-        <Controller
-          name="createOneTimeLink"
-          control={control}
-          render={({ field }) => (
-            <input
-              type="checkbox"
-              id="createOneTimeLink"
-              checked={field.value}
-              onChange={field.onChange}
-              onBlur={field.onBlur}
-              name={field.name}
-              ref={field.ref}
-              className="h-4 w-4 rounded border-neutral-300 text-primary-600 focus:ring-primary-600 dark:border-neutral-700 dark:bg-neutral-900 dark:focus:ring-primary-500"
-              disabled={isMessageLimitReached}
+        <section className="min-w-0 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm sm:p-7 dark:border-neutral-700 dark:bg-neutral-850">
+          <h2 className="flex items-center gap-2.5 text-lg font-bold tracking-tight">
+            <SlidersHorizontal
+              aria-hidden="true"
+              className="size-5 text-primary-600 dark:text-primary-400"
             />
-          )}
-        />
-        <label
-          htmlFor="createOneTimeLink"
-          className="ml-2 text-sm font-medium text-neutral-900 dark:text-neutral-100"
-        >
-          Create a one-time link
-        </label>
-      </div>
-      {createOneTimeLink && (
-        <div className="mt-2">
-          <label
-            htmlFor="oneTimeLinkCount"
-            className="block text-sm font-medium text-neutral-700 dark:text-neutral-300"
-          >
-            Number of one-time links: {oneTimeLinkCount}
-          </label>
-          <Controller
-            name="oneTimeLinkCount"
-            control={control}
-            render={({ field }) => (
-              <input
-                {...field}
-                id="oneTimeLinkCount"
-                type="range"
-                min="1"
-                max="20"
-                className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer dark:bg-gray-700 accent-primary-600"
-                onChange={(e) => field.onChange(parseInt(e.target.value, 10))}
-                disabled={isMessageLimitReached}
-              />
-            )}
-          />
-        </div>
-      )}
-
-      {/* Reaction Length Slider */}
-      <div>
-        <label
-          htmlFor="reaction_length"
-          className="block text-sm font-medium text-neutral-700 dark:text-neutral-300"
-        >
-          Reaction Recording Length: {reactionLengthValue} seconds
-        </label>
-        <Controller
-          name="reaction_length"
-          control={control}
-          defaultValue={15} // Controller's own default, useForm defaultValues also sets this
-          render={({ field }) => (
+            Message settings
+          </h2>
+          <div className="mt-6">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <label htmlFor="reaction_length" className="text-sm font-semibold">
+                Reaction length
+              </label>
+              <span className="rounded-lg bg-primary-50 px-2.5 py-1 text-sm font-bold text-primary-700 tabular-nums dark:bg-primary-900/40 dark:text-primary-300">
+                {reaction_length} seconds
+              </span>
+            </div>
             <input
-              {...field}
+              {...register('reaction_length', { valueAsNumber: true })}
               id="reaction_length"
               type="range"
               min="10"
               max="30"
-              className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer dark:bg-gray-700 accent-primary-600"
-              onChange={(e) => field.onChange(parseInt(e.target.value, 10))}
-              disabled={isMessageLimitReached} // Disable range slider
+              aria-valuetext={`${reaction_length} seconds`}
+              className="mt-2 block h-8 w-full cursor-pointer accent-primary-600"
+              disabled={disabled}
             />
-          )}
-        />
-        {errors.reaction_length && (
-          <p className="mt-1 text-sm text-red-600 dark:text-red-400">
-            {errors.reaction_length.message}
-          </p>
-        )}
-      </div>
-
-      {/* Submit button */}
-      <div className="flex justify-end">
-        <Button
-          type="submit"
-          variant="primary"
-          isLoading={isSubmitting}
-          disabled={isSubmitting || !isValid || isMessageLimitReached} // Modify disabled state
-          title={isMessageLimitReached ? "You have reached your monthly message limit." : undefined} // Add tooltip
-        >
-          {isSubmitting ? 'Creating Message...' : 'Create Message'}
-        </Button>
-      </div>
-    </form>
-    </>
+            <div
+              className="flex justify-between text-xs text-neutral-500 dark:text-neutral-400"
+              aria-hidden="true"
+            >
+              <span>10 sec</span>
+              <span>30 sec</span>
+            </div>
+            <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-300">
+              Recipients agree to record video and audio before opening your message. The first take
+              sends automatically. They can replay it, but can’t re-record or delete it.
+            </p>
+          </div>
+          <div className="my-5 space-y-1 border-y border-neutral-200 py-4 dark:border-neutral-700">
+            <PasscodeCreator
+              onTogglePasscode={enabled => {
+                if (!enabled) setValue('passcode', '');
+                setValue('hasPasscode', enabled, { shouldValidate: true });
+              }}
+              onPasscodeChange={value => setValue('passcode', value, { shouldValidate: true })}
+              enabled={hasPasscode}
+              minLength={MIN_PASSCODE_LENGTH}
+              disabled={disabled}
+            />
+            <fieldset className="mt-4" aria-describedby="link-description">
+              <legend className="text-sm font-semibold">Link type</legend>
+              <div className="mt-2 grid gap-2 min-[380px]:grid-cols-2">
+                {(['reusable', 'one-time'] as const).map(type => (
+                  <label
+                    key={type}
+                    className={classNames(
+                      'flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-2.5 text-sm font-semibold',
+                      linkType === type
+                        ? 'border-primary-500 bg-primary-50 text-primary-800 dark:bg-primary-900/30 dark:text-primary-200'
+                        : 'border-neutral-300 dark:border-neutral-600'
+                    )}
+                  >
+                    <input
+                      {...register('linkType')}
+                      type="radio"
+                      value={type}
+                      className="shrink-0 border-neutral-400 text-primary-600 focus:ring-primary-500 dark:border-neutral-500 dark:bg-neutral-900 dark:checked:bg-primary-600"
+                      disabled={disabled}
+                    />
+                    {type === 'reusable' ? 'Reusable' : 'One-time only'}
+                  </label>
+                ))}
+              </div>
+              <p
+                id="link-description"
+                className="mt-2 text-sm text-neutral-600 dark:text-neutral-300"
+              >
+                {linkType === 'one-time'
+                  ? 'Each link works for one reaction. Send a different link to each person.'
+                  : 'Share the same link with several people. It can be opened again.'}
+              </p>
+            </fieldset>
+            {linkType === 'one-time' && (
+              <div className="pt-1.5">
+                <label
+                  htmlFor="oneTimeLinkCount"
+                  className="flex items-center justify-between gap-2 text-sm font-semibold"
+                >
+                  Number of one-time links
+                  <span className="tabular-nums">{oneTimeLinkCount}</span>
+                </label>
+                <input
+                  {...register('oneTimeLinkCount', { valueAsNumber: true })}
+                  id="oneTimeLinkCount"
+                  type="range"
+                  min="1"
+                  max="20"
+                  className="my-1 block h-8 w-full cursor-pointer accent-primary-600"
+                  disabled={disabled}
+                />
+              </div>
+            )}
+          </div>
+          <Button
+            type="submit"
+            fullWidth
+            size="lg"
+            isLoading={isSubmitting}
+            disabled={disabled || !isValid || isPreparingMedia}
+            rightIcon={<ArrowRight size={18} aria-hidden="true" />}
+          >
+            {isPreparingMedia
+              ? 'Preparing media…'
+              : isSubmitting
+                ? 'Creating message…'
+                : 'Create Message'}
+          </Button>
+        </section>
+      </form>
+    </div>
   );
 };
 

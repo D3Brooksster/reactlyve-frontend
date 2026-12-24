@@ -1,89 +1,107 @@
-import React from 'react';
 import MainLayout from '../layouts/MainLayout';
 
-const CookiePolicyPage: React.FC = () => {
+export default function CookiePolicyPage() {
   return (
     <MainLayout>
-      <div className="mx-auto max-w-4xl px-4 py-8 text-neutral-700 dark:text-neutral-300">
-        <h1 className="text-3xl font-bold mb-4 text-neutral-900 dark:text-neutral-100">COOKIE POLICY</h1>
-        <p className="text-sm text-gray-600 mb-6 dark:text-gray-400">Last updated May 28, 2025</p>
-        <p className="mb-2">
-          This Cookie Policy explains how Reactlyve ("<strong>Company</strong>," "<strong>we</strong>," "<strong>us</strong>," and "<strong>our</strong>") uses cookies and similar technologies to recognize you when you visit our website at <a href="https://reactlyve.com" className="text-blue-600 hover:underline" target="_blank" rel="noopener noreferrer">https://reactlyve.com</a> ("<strong>Website</strong>"). It explains what these technologies are and why we use them, as well as your rights to control our use of them.
+      <article className="policy">
+        <h1>Cookie Policy</h1>
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">
+          Last updated 24 December 2026
         </p>
-        <p className="mb-2">
-          In some cases, we may use cookies to collect personal information, or that becomes personal information if we combine it with other information.
-        </p>
-
-        <h2 id="table-of-contents-cookie" className="text-2xl font-semibold mt-6 mb-3">TABLE OF CONTENTS</h2>
-        <p className="mb-1"><a href="#what-are-cookies" className="text-blue-600 hover:underline">WHAT ARE COOKIES?</a></p>
-        <p className="mb-1"><a href="#why-do-we-use-cookies" className="text-blue-600 hover:underline">WHY DO WE USE COOKIES?</a></p>
-        <p className="mb-1"><a href="#how-can-i-control-cookies" className="text-blue-600 hover:underline">HOW CAN I CONTROL COOKIES?</a></p>
-        <p className="mb-1"><a href="#how-can-i-control-cookies-on-my-browser" className="text-blue-600 hover:underline">HOW CAN I CONTROL COOKIES ON MY BROWSER?</a></p>
-        <p className="mb-1"><a href="#how-often-will-you-update-this-cookie-policy" className="text-blue-600 hover:underline">HOW OFTEN WILL YOU UPDATE THIS COOKIE POLICY?</a></p>
-        <p className="mb-1"><a href="#where-can-i-get-further-information" className="text-blue-600 hover:underline">WHERE CAN I GET FURTHER INFORMATION?</a></p>
-        <p className="mb-1"><a href="#cookie-faqs" className="text-blue-600 hover:underline">COOKIE POLICY – FAQs</a></p>
-
-        <h2 id="what-are-cookies" className="text-2xl font-semibold mt-6 mb-3">What are cookies?</h2>
-        <p className="mb-2">
-          Cookies are small data files that are placed on your computer or mobile device when you visit a website. Cookies are widely used by website owners in order to make their websites work, or to work more efficiently, as well as to provide reporting information.
-        </p>
-        <p className="mb-2">We do not use cookies for marketing, tracking, or analytics purposes. Only a single, essential cookie is used to manage your visual display settings (e.g. dark/light theme).</p>
-        <p className="mb-2">
-          Cookies set by the website owner (in this case, Reactlyve) are called "first-party cookies." We only use a first-party cookie for essential site functionality.
-        </p>
-        <h3 className="text-xl font-semibold mt-4 mb-2">Third-Party Cookies</h3>
-        <p className="mb-2">We do not use any third-party cookies on our platform. This means no third-party services can track your behaviour across websites or serve targeted content via Reactlyve.</p>
-
-        <h2 id="why-do-we-use-cookies" className="text-2xl font-semibold mt-6 mb-3">Why do we use cookies?</h2>
-        <p className="mb-2">We only use a single, essential first-party cookie called “theme” to store your interface display preferences. This helps ensure a consistent experience as you navigate our platform.</p>
-        <h3 className="text-xl font-semibold mt-4 mb-2">Tracking & Analytics</h3>
-        <p className="mb-2">We do not use any cookies or similar technologies for advertising, analytics, profiling, or behavioural tracking.</p>
-        <p className="mb-2">No profiling, session recording, or behavioural monitoring occurs on our platform. Your use of Reactlyve remains private and isolated to your own experience.</p>
-
-        <h2 id="how-can-i-control-cookies" className="text-2xl font-semibold mt-6 mb-3">How can I control cookies?</h2>
-        <p className="mb-2">
-          You have the right to decide whether to accept or reject cookies. 
-        </p>
-        <p className="mb-2">Because we only use an essential cookie, consent is not required under the UK Privacy and Electronic Communications Regulations (PECR) or EU cookie laws. You will not be asked to accept or reject this cookie.</p>
-        <p className="mb-2">This essential cookie is strictly necessary to provide a core feature of the website. It does not require opt-in consent under PECR or GDPR regulations, as it does not track users.</p>
-        <p className="mb-2">
-          You may also set or amend your web browser controls to accept or refuse cookies.
+        <p id="what-are-cookies">
+          Cookies are small pieces of information your browser saves and sends back to a website.
+          Reactlyve uses them for sign-in and display preferences. We also use browser storage to
+          remember where to take you after sign-in and whether you’ve started a reaction.
         </p>
 
-        <h2 id="how-can-i-control-cookies-on-my-browser" className="text-2xl font-semibold mt-6 mb-3">How can I control cookies on my browser?</h2>
-        <p className="mb-2">You may manage or delete the theme cookie through your browser settings. If you disable this cookie, your display preferences (e.g. dark/light mode) may reset on each visit.</p>
-        <p className="mb-2">
-          As the means by which you can refuse cookies through your web browser controls vary from browser to browser, you should visit your browser's help menu for more information. The following is information about how to manage cookies on the most popular browsers:
+        <h2 id="why-do-we-use-cookies">Which cookies does Reactlyve use?</h2>
+        <dl className="space-y-5">
+          <div>
+            <dt className="font-semibold">
+              Display preference (<code>theme</code>)
+            </dt>
+            <dd>
+              Your choice of light or dark mode lasts five minutes. Loading the site or changing the
+              theme refreshes this cookie.
+            </dd>
+          </div>
+          <div>
+            <dt className="font-semibold">
+              Google sign-in check (<code>oauth_state</code>)
+            </dt>
+            <dd>
+              This cookie matches the response from Google to the sign-in request you started. It
+              expires after ten minutes or is cleared when the check succeeds.
+            </dd>
+          </div>
+          <div>
+            <dt className="font-semibold">
+              Signed-in account (<code>token</code>)
+            </dt>
+            <dd>
+              This cookie identifies your account when you use signed-in features. It lasts up to
+              seven days and is cleared when you sign out.
+            </dd>
+          </div>
+        </dl>
+
+        <h2 id="browser-storage">What else does my browser remember?</h2>
+        <p>
+          <strong>After sign-in.</strong> We use session storage in this tab to remember which
+          Reactlyve page you requested. We remove that entry when we read it after sign-in.
         </p>
-        <p className="mb-1"><a href="https://support.google.com/chrome/answer/95647?hl=en" className="text-blue-600 hover:underline" target="_blank" rel="noopener noreferrer">Chrome</a></p>
-        <p className="mb-1"><a href="https://support.microsoft.com/en-us/windows/delete-and-manage-cookies-168dab11-0753-043d-7c16-ede5947fc64d" className="text-blue-600 hover:underline" target="_blank" rel="noopener noreferrer">Internet Explorer</a></p>
-        <p className="mb-1"><a href="https://support.mozilla.org/en-US/kb/enhanced-tracking-protection-firefox-desktop?redirectslug=enable-and-disable-cookies-website-preferences&redirectlocale=en-US" className="text-blue-600 hover:underline" target="_blank" rel="noopener noreferrer">Firefox</a></p>
-        <p className="mb-1"><a href="https://support.apple.com/guide/safari/manage-cookies-and-website-data-sfri11471/mac" className="text-blue-600 hover:underline" target="_blank" rel="noopener noreferrer">Safari</a></p>
-        <p className="mb-1"><a href="https://support.microsoft.com/en-us/microsoft-edge/delete-cookies-in-microsoft-edge-63947406-40ac-c3b8-57b9-2a946a29ae09" className="text-blue-600 hover:underline" target="_blank" rel="noopener noreferrer">Edge</a></p>
-        <p className="mb-1"><a href="https://help.opera.com/en/latest/web-preferences/" className="text-blue-600 hover:underline" target="_blank" rel="noopener noreferrer">Opera</a></p>
-        <p className="mb-2 mt-2">Note: Disabling the theme cookie will not affect your access to any part of the site, but your display preference (e.g. dark mode) will not be remembered between sessions.</p>
-
-        <h2 id="how-often-will-you-update-this-cookie-policy" className="text-2xl font-semibold mt-6 mb-3">How often will you update this Cookie Policy?</h2>
-        <p className="mb-2">We may update this Cookie Policy periodically to reflect changes in our cookie practices or legal obligations. Please check this page from time to time for updates. Any changes that materially affect your rights or the purpose of the cookie will be clearly communicated via our website.</p>
-
-        <h2 id="where-can-i-get-further-information" className="text-2xl font-semibold mt-6 mb-3">Where can I get further information?</h2>
-        <p className="mb-2">
-          If you have any questions about our use of cookies or other technologies, please email us at <a href="mailto:support@reactlyve.com" className="text-blue-600 hover:underline">support@reactlyve.com</a>.
+        <p>
+          <strong>When you start a reaction.</strong> We use local storage to save a session ID and
+          whether you’ve started a reaction for that message and link. This helps us recognise
+          retries and limit you to one take. This entry has no set expiry. It contains no video or
+          audio.
+        </p>
+        <p>
+          You can replay your recording while the original page stays open. Reactlyve automatically
+          uploads the recording to share it with the sender. Clearing browser data won’t remove a
+          recording that’s already been uploaded.
         </p>
 
-        <p className="mb-2">📘 Quick Summary – FAQs (Informative Only)<br />These FAQs summarise key points in plain English but do not replace or override the full Cookie Policy.</p>
-        <h2 id="cookie-faqs" className="text-2xl font-semibold mt-6 mb-3">COOKIE POLICY – FAQs</h2>
-        <h3 className="text-xl font-semibold mt-4 mb-2">Q1: What cookies do you use?</h3>
-        <p className="mb-2">Just one. A theme preference cookie so your display settings are remembered.</p>
-        <h3 className="text-xl font-semibold mt-4 mb-2">Q2: Do you use cookies for tracking or ads?</h3>
-        <p className="mb-2">No. We don’t use analytics, advertising, or third-party cookies.</p>
-        <h3 className="text-xl font-semibold mt-4 mb-2">Q3: Can I turn off the cookie?</h3>
-        <p className="mb-2">Yes, through your browser settings. But it may reset your display preferences.</p>
-        <h3 className="text-xl font-semibold mt-4 mb-2">Q4: What about those cookie banners?</h3>
-        <p className="mb-2">Since we only use an essential cookie, we don’t require banner-based consent under UK & EU cookie laws.</p>
-      </div>
+        <h2 id="other-services">Which other services are involved?</h2>
+        <p>
+          Reactlyve loads Usercentrics to manage consent settings. If you sign in, you also visit
+          Google. These services may use their own cookies or browser storage.
+        </p>
+
+        <h2 id="how-can-i-control-cookies">How can I manage my browser data?</h2>
+        <p id="how-can-i-control-cookies-on-my-browser">
+          Use your browser’s privacy settings to block or clear cookies and site data. Blocking
+          cookies may prevent sign-in or reset your display preference. If local storage is
+          unavailable, you won’t be able to start a reaction.
+        </p>
+        <p>
+          You can find instructions for{' '}
+          <a href="https://support.google.com/chrome/answer/95647?hl=en">Chrome</a>,{' '}
+          <a href="https://support.microsoft.com/en-us/microsoft-edge/delete-cookies-in-microsoft-edge-63947406-40ac-c3b8-57b9-2a946a29ae09">
+            Edge
+          </a>
+          ,{' '}
+          <a href="https://support.mozilla.org/en-US/kb/enhanced-tracking-protection-firefox-desktop">
+            Firefox
+          </a>
+          , <a href="https://help.opera.com/en/latest/web-preferences/">Opera</a> and{' '}
+          <a href="https://support.apple.com/guide/safari/manage-cookies-and-website-data-sfri11471/mac">
+            Safari
+          </a>
+          .
+        </p>
+
+        <h2 id="where-can-i-get-further-information">Updates and questions</h2>
+        <p id="how-often-will-you-update-this-cookie-policy">
+          We may update this policy when our use of cookies or browser storage changes. We’ll
+          communicate changes that materially affect your rights or the purpose of a cookie on our
+          website.
+        </p>
+        <p>
+          Read our <a href="/privacy">Privacy Policy</a> or contact{' '}
+          <a href="mailto:support@reactlyve.com">support@reactlyve.com</a> with questions.
+        </p>
+      </article>
     </MainLayout>
   );
-};
-
-export default CookiePolicyPage;
+}

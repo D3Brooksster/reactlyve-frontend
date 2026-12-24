@@ -1,9 +1,14 @@
 import type { Reply } from './message';
 
+export type ReactionDeliveryStatus = 'opened' | 'processing' | 'ready' | 'unavailable' | 'received';
+
 export interface Reaction {
   id: string;
   messageId: string;
-  videoUrl: string;
+  videoUrl?: string | null;
+  hasVideo?: boolean;
+  hasReply?: boolean;
+  deliveryStatus?: ReactionDeliveryStatus;
   thumbnailUrl?: string;
   duration: number;
   name?: string;

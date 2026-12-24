@@ -1,6 +1,8 @@
-import React, { useState, useCallback, useRef, useEffect } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { LockKeyhole, Eye, EyeOff, ArrowRight } from 'lucide-react';
 import { classNames } from '../../utils/classNames';
 import Button from '../common/Button';
+import Input from '../common/Input';
 
 interface PasscodeEntryProps {
   onSubmitPasscode: (passcode: string) => Promise<boolean>;
@@ -8,159 +10,95 @@ interface PasscodeEntryProps {
   className?: string;
 }
 
-const PasscodeEntry: React.FC<PasscodeEntryProps> = ({
-  onSubmitPasscode,
-  maxAttempts = 5,
-  className,
-}) => {
-  const [passcode, setPasscode] = useState<string>('');
-  const [attemptsLeft, setAttemptsLeft] = useState<number>(maxAttempts);
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
-  const [shake, setShake] = useState<boolean>(false);
-  const passcodeInputRef = useRef<HTMLInputElement>(null);
-  
-  // Focus the input on mount
+const PasscodeEntry = ({ onSubmitPasscode, maxAttempts = 5, className }: PasscodeEntryProps) => {
+  const [passcode, setPasscode] = useState('');
+  const [attemptsLeft, setAttemptsLeft] = useState(maxAttempts);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const [error, setError] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+
   useEffect(() => {
-    if (passcodeInputRef.current) {
-      passcodeInputRef.current.focus();
-    }
-  }, []);
-  
-  // Handle passcode change
-  const handlePasscodeChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    setPasscode(e.target.value);
-    setError(null);
-  }, []);
-  
-  // Handle form submission
-  const handleSubmit = useCallback(async (e: React.FormEvent) => {
-    e.preventDefault();
-    
-    if (!passcode.trim()) {
-      setError('Please enter the passcode.');
-      return;
-    }
-    
-    if (attemptsLeft <= 0) {
-      return;
-    }
-    
+    if (!isSubmitting && attemptsLeft > 0) inputRef.current?.focus();
+  }, [isSubmitting, attemptsLeft]);
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (isSubmitting || attemptsLeft <= 0 || !passcode.trim()) return;
+
     setIsSubmitting(true);
-    setError(null);
-    
+    setError('');
     try {
-      const isValid = await onSubmitPasscode(passcode);
-      
-      if (!isValid) {
-        // Decrement attempts left
-        const newAttemptsLeft = attemptsLeft - 1;
-        setAttemptsLeft(newAttemptsLeft);
-        
-        // Set error message
-        if (newAttemptsLeft <= 0) {
-          setError('Too many failed attempts. Please try again later.');
-        } else {
-          setError(`Incorrect passcode. You have ${newAttemptsLeft} ${newAttemptsLeft === 1 ? 'attempt' : 'attempts'} left.`);
-        }
-        
-        // Trigger shake animation
-        setShake(true);
-        setTimeout(() => setShake(false), 600);
-        
-        // Clear the input
-        setPasscode('');
-        
-        // Focus the input
-        if (passcodeInputRef.current) {
-          passcodeInputRef.current.focus();
-        }
-      }
-    } catch (err) {
-      setError('An error occurred. Please try again.');
+      if (await onSubmitPasscode(passcode)) return;
+      const remaining = attemptsLeft - 1;
+      setAttemptsLeft(remaining);
+      setPasscode('');
+      setError(
+        remaining > 0
+          ? `Incorrect passcode. You have ${remaining} ${remaining === 1 ? 'attempt' : 'attempts'} left.`
+          : 'Too many failed attempts. Please try again later.'
+      );
+    } catch {
+      setError('We couldn’t check your passcode. Check your connection and try again.');
     } finally {
       setIsSubmitting(false);
     }
-  }, [passcode, attemptsLeft, onSubmitPasscode]);
-  
+  };
+
   return (
-    <div className={classNames('mx-auto max-w-md', className || '')}>
-      <div className="rounded-lg bg-white p-6 shadow-md dark:bg-neutral-800">
-        <div className="text-center">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            className="mx-auto h-12 w-12 text-primary-500 dark:text-primary-400"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2}
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-            />
-          </svg>
-          
-          <h2 className="mt-2 text-2xl font-bold text-neutral-900 dark:text-white">
-            Protected Message
-          </h2>
-          
-          <p className="mt-2 text-neutral-600 dark:text-neutral-300">
-            This message is protected with a passcode. Please enter the passcode to view it.
-          </p>
+    <section className={classNames('card mx-auto w-full max-w-md sm:p-8', className)}>
+      <div className="mb-6 text-center">
+        <div className="mx-auto mb-4 grid size-14 place-items-center rounded-2xl bg-primary-50 text-primary-600 dark:bg-primary-900/40 dark:text-primary-300">
+          <LockKeyhole aria-hidden="true" />
         </div>
-        
-        <form onSubmit={handleSubmit} className="mt-6">
-          <div>
-            <label
-              htmlFor="passcode"
-              className="block text-sm font-medium text-neutral-700 dark:text-neutral-300"
-            >
-              Passcode
-            </label>
-            
-            <div className="relative mt-1">
-              <input
-                ref={passcodeInputRef}
-                type="text"
-                id="passcode"
-                value={passcode}
-                onChange={handlePasscodeChange}
-                placeholder="Enter passcode"
-                className={classNames(
-                  'block w-full rounded-md border border-neutral-300 px-4 py-3 text-center text-lg shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 dark:border-neutral-700 dark:bg-neutral-700 dark:text-white',
-                  error ? 'border-red-300 dark:border-red-700' : '',
-                  shake ? 'animate-[shake_0.5s_ease-in-out]' : ''
-                )}
-                style={{
-                  letterSpacing: '0.2em',
-                }}
-                disabled={isSubmitting || attemptsLeft <= 0}
-                maxLength={20}
-                autoComplete="off"
-              />
-            </div>
-            
-            {error && (
-              <p className="mt-2 text-center text-sm text-red-600 dark:text-red-400">{error}</p>
-            )}
-          </div>
-          
-          <div className="mt-4">
-            <Button
-              type="submit"
-              variant="primary"
-              isLoading={isSubmitting}
-              disabled={isSubmitting || !passcode.trim() || attemptsLeft <= 0}
-              fullWidth
-            >
-              {isSubmitting ? 'Verifying...' : 'Submit'}
-            </Button>
-          </div>
-        </form>
+        <h1 className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
+          Protected message
+        </h1>
+        <p className="mt-2 text-neutral-600 dark:text-neutral-300">
+          Enter the passcode the sender shared with you.
+        </p>
       </div>
-    </div>
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <div aria-live="polite">
+          <Input
+            label="Passcode"
+            ref={inputRef}
+            type={visible ? 'text' : 'password'}
+            value={passcode}
+            onChange={event => {
+              setPasscode(event.target.value);
+              setError('');
+            }}
+            error={error}
+            placeholder="Enter passcode"
+            disabled={isSubmitting || attemptsLeft <= 0}
+            maxLength={20}
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            rightIcon={
+              <button
+                type="button"
+                aria-label={visible ? 'Hide characters' : 'Show characters'}
+                onClick={() => setVisible(!visible)}
+                className="-mr-2 grid size-10 place-items-center rounded-lg text-neutral-600 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-700"
+              >
+                {visible ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            }
+          />
+        </div>
+        <Button
+          type="submit"
+          isLoading={isSubmitting}
+          disabled={!passcode.trim() || attemptsLeft <= 0}
+          rightIcon={<ArrowRight size={18} />}
+          fullWidth
+        >
+          {isSubmitting ? 'Verifying…' : 'Submit passcode'}
+        </Button>
+      </form>
+    </section>
   );
 };
 

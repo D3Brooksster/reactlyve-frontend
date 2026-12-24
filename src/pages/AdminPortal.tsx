@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Search, ChevronDown, Trash2 } from 'lucide-react';
 import { adminApi } from '../services/api';
 import { User } from '../types/user';
 import { formatDate, formatDateTime } from '../utils/formatters';
@@ -9,8 +10,6 @@ import LoadingSpinner from '../components/common/LoadingSpinner';
 import DashboardLayout from '../layouts/DashboardLayout';
 import Input from '../components/common/Input';
 import { normalizeUser } from '../utils/normalizeKeys';
-
-
 
 const ROLES_FOR_SELECT: User['role'][] = ['user', 'admin', 'guest'];
 
@@ -33,16 +32,15 @@ interface UserModerationInputs {
 }
 
 const AdminPortalPage: React.FC = () => {
+  const [search, setSearch] = useState('');
   const [users, setUsers] = useState<User[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updatingRoleId, setUpdatingRoleId] = useState<string | null>(null);
 
-
   const [isDeleteUserModalOpen, setIsDeleteUserModalOpen] = useState(false);
   const [userToDelete, setUserToDelete] = useState<UserToDelete | null>(null);
   const [isDeletingUser, setIsDeletingUser] = useState(false);
-
 
   const [isEditLimitsModalOpen, setIsEditLimitsModalOpen] = useState(false);
   const [selectedUserForLimits, setSelectedUserForLimits] = useState<User | null>(null);
@@ -54,8 +52,6 @@ const AdminPortalPage: React.FC = () => {
   });
   const [isLoadingUserDetails, setIsLoadingUserDetails] = useState(false);
   const [isUpdatingLimits, setIsUpdatingLimits] = useState(false);
-  const [lastUpdatedUserId, setLastUpdatedUserId] = useState<string | null>(null);
-
 
   const [isModerationModalOpen, setIsModerationModalOpen] = useState(false);
   const [selectedUserForModeration, setSelectedUserForModeration] = useState<User | null>(null);
@@ -90,7 +86,8 @@ const AdminPortalPage: React.FC = () => {
               item.count ??
               item.pendingCount;
             const combined =
-              typeof item.messages_pending === 'number' || typeof item.reactions_pending === 'number'
+              typeof item.messages_pending === 'number' ||
+              typeof item.reactions_pending === 'number'
                 ? (item.messages_pending || 0) + (item.reactions_pending || 0)
                 : undefined;
             counts[id] = (fromKeys ?? combined ?? 0) as number;
@@ -116,13 +113,6 @@ const AdminPortalPage: React.FC = () => {
     fetchUsers();
   }, []);
 
-  useEffect(() => {
-    if (lastUpdatedUserId) {
-      const updatedUser = users.find(u => u.id === lastUpdatedUserId);
-      setLastUpdatedUserId(null);
-    }
-  }, [users, lastUpdatedUserId]);
-
   const handleLimitInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value, type } = e.target;
     if (type === 'number' && value !== '' && !/^\d+$/.test(value) && value !== '-') {
@@ -146,46 +136,31 @@ const AdminPortalPage: React.FC = () => {
     let formattedDateForPayload: string | null = null;
     if (rawDate) {
       try {
-
-
         const parts = rawDate.split('-');
         if (parts.length === 3) {
           const year = parseInt(parts[0], 10);
           const month = parseInt(parts[1], 10);
           const day = parseInt(parts[2], 10);
 
-
           if (!isNaN(year) && !isNaN(month) && !isNaN(day)) {
-
             const utcDate = new Date(Date.UTC(year, month - 1, day));
             if (!isNaN(utcDate.getTime())) {
-
-
-
-              if (utcDate.getUTCFullYear() === year &&
-                  utcDate.getUTCMonth() === month - 1 &&
-                  utcDate.getUTCDate() === day) {
+              if (
+                utcDate.getUTCFullYear() === year &&
+                utcDate.getUTCMonth() === month - 1 &&
+                utcDate.getUTCDate() === day
+              ) {
                 formattedDateForPayload = utcDate.toISOString();
               }
-
             }
-
           }
-
         }
-
-      } catch (error) {
-
-
-
-      }
+      } catch (error) {}
     }
-
 
     const maxMessages = parseInput(limitInputs.maxMessagesPerMonth);
     const maxReactions = parseInput(limitInputs.maxReactionsPerMonth);
     const maxReactionsMsg = parseInput(limitInputs.maxReactionsPerMessage);
-
 
     const finalPayload = {
       max_messages_per_month: maxMessages,
@@ -194,34 +169,28 @@ const AdminPortalPage: React.FC = () => {
       last_usage_reset_date: formattedDateForPayload,
     };
 
-
-
     const allNull = Object.values(finalPayload).every(value => value === null);
 
     if (allNull) {
-      toast.error("Please provide at least one limit value to update");
+      toast.error('Please provide at least one limit value to update');
       setIsUpdatingLimits(false);
       return;
     }
 
     try {
-
-
-
       const updateRes = await adminApi.updateUserLimits(selectedUserForLimits.id, finalPayload);
 
-
       const camelCaseUpdateData = {
-          maxMessagesPerMonth: maxMessages,
-          maxReactionsPerMonth: maxReactions,
-          maxReactionsPerMessage: maxReactionsMsg,
-          lastUsageResetDate: formattedDateForPayload,
+        maxMessagesPerMonth: maxMessages,
+        maxReactionsPerMonth: maxReactions,
+        maxReactionsPerMessage: maxReactionsMsg,
+        lastUsageResetDate: formattedDateForPayload,
       };
-      setUsers(prevUsers => prevUsers.map(u =>
-        u.id === selectedUserForLimits.id
-          ? { ...u, ...camelCaseUpdateData }
-          : u
-      ));
+      setUsers(prevUsers =>
+        prevUsers.map(u =>
+          u.id === selectedUserForLimits.id ? { ...u, ...camelCaseUpdateData } : u
+        )
+      );
       toast.success('Limits updated successfully');
       setIsEditLimitsModalOpen(false);
       setSelectedUserForLimits(null);
@@ -232,9 +201,7 @@ const AdminPortalPage: React.FC = () => {
     }
   };
 
-  const handleModerationInputChange = (
-    e: React.ChangeEvent<HTMLInputElement>,
-  ) => {
+  const handleModerationInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, checked } = e.target;
     setModerationInputs(prev => ({ ...prev, [name]: checked }));
   };
@@ -247,10 +214,7 @@ const AdminPortalPage: React.FC = () => {
       moderate_videos: moderationInputs.moderateVideos,
     };
     try {
-      const res = await adminApi.updateUserModeration(
-        selectedUserForModeration.id,
-        payload,
-      );
+      const res = await adminApi.updateUserModeration(selectedUserForModeration.id, payload);
       setUsers(prev =>
         prev.map(u =>
           u.id === selectedUserForModeration.id
@@ -259,8 +223,8 @@ const AdminPortalPage: React.FC = () => {
                 moderateImages: moderationInputs.moderateImages,
                 moderateVideos: moderationInputs.moderateVideos,
               }
-            : u,
-        ),
+            : u
+        )
       );
       toast.success('Moderation settings updated');
       setIsModerationModalOpen(false);
@@ -285,54 +249,53 @@ const AdminPortalPage: React.FC = () => {
       if (oldRole === 'guest' && newRole === 'user') {
         const roleUpdateResponse = await adminApi.updateUserRole(userId, newRole);
 
-        if (roleUpdateResponse && (roleUpdateResponse.status === 200 || roleUpdateResponse.status === 204 || roleUpdateResponse.data)) {
+        if (
+          roleUpdateResponse &&
+          (roleUpdateResponse.status === 200 ||
+            roleUpdateResponse.status === 204 ||
+            roleUpdateResponse.data)
+        ) {
           const newLastUsageResetDate = new Date().toISOString();
           finalApiResponse = await adminApi.updateUserLimits(userId, {
-            last_usage_reset_date: newLastUsageResetDate
+            last_usage_reset_date: newLastUsageResetDate,
           });
           updatedUserData = finalApiResponse.data;
         } else {
-          throw new Error(roleUpdateResponse?.data?.message || `Role update to '${newRole}' failed`);
+          throw new Error(
+            roleUpdateResponse?.data?.message || `Role update to '${newRole}' failed`
+          );
         }
       } else {
-
         finalApiResponse = await adminApi.updateUserRole(userId, newRole);
         updatedUserData = finalApiResponse.data;
       }
 
       toast.success(`User ${userId} role updated to ${newRole}`);
 
-
       let finalUserUpdate: Partial<User> = {};
       if (updatedUserData) {
         finalUserUpdate = {
-            ...updatedUserData,
-            role: newRole,
+          ...updatedUserData,
+          role: newRole,
         };
 
         if (oldRole === 'guest' && newRole === 'user' && finalUserUpdate.lastUsageResetDate) {
-
         }
       } else if (oldRole === 'guest' && newRole === 'user') {
-
-         finalUserUpdate = { role: newRole, lastUsageResetDate: new Date().toISOString() };
+        finalUserUpdate = { role: newRole, lastUsageResetDate: new Date().toISOString() };
       } else {
-
         finalUserUpdate = { role: newRole, lastUsageResetDate: user?.lastUsageResetDate || null };
       }
 
-
       if (newRole === 'guest' && oldRole !== 'guest') {
-
         const guestMaxMessages = 3;
         const guestMaxReactions = 9;
         const guestMaxReactionsMsg = 3;
         let guestLastUsageResetDateIso: string | null = null;
         try {
-          const [year, month, day] = "2999-01-19".split('-').map(Number);
+          const [year, month, day] = '2999-01-19'.split('-').map(Number);
           guestLastUsageResetDateIso = new Date(Date.UTC(year, month - 1, day)).toISOString();
-        } catch (e) {
-        }
+        } catch (e) {}
 
         const apiGuestPayload = {
           max_messages_per_month: guestMaxMessages,
@@ -342,43 +305,34 @@ const AdminPortalPage: React.FC = () => {
         };
 
         try {
-
           const guestLimitsResponse = await adminApi.updateUserLimits(userId, apiGuestPayload);
           toast.success(`User ${userId} limits reset to guest defaults`);
 
           if (guestLimitsResponse.data) {
-             finalUserUpdate = { ...finalUserUpdate, ...guestLimitsResponse.data, role: newRole };
+            finalUserUpdate = { ...finalUserUpdate, ...guestLimitsResponse.data, role: newRole };
           } else {
-
-             finalUserUpdate = {
-                ...finalUserUpdate,
-                maxMessagesPerMonth: guestMaxMessages,
-                maxReactionsPerMonth: guestMaxReactions,
-                maxReactionsPerMessage: guestMaxReactionsMsg,
-                lastUsageResetDate: guestLastUsageResetDateIso,
-             };
+            finalUserUpdate = {
+              ...finalUserUpdate,
+              maxMessagesPerMonth: guestMaxMessages,
+              maxReactionsPerMonth: guestMaxReactions,
+              maxReactionsPerMessage: guestMaxReactionsMsg,
+              lastUsageResetDate: guestLastUsageResetDateIso,
+            };
           }
         } catch (limitErr) {
-          toast.error('Role set to guest, but failed to reset limits. Manual limit adjustment might be needed');
-
-
+          toast.error(
+            'Role set to guest, but failed to reset limits. Manual limit adjustment might be needed'
+          );
         }
       }
 
-
       if (Object.keys(finalUserUpdate).length > 0) {
         setUsers(prevUsers =>
-          prevUsers.map(u =>
-            u.id === userId ? { ...u, ...finalUserUpdate } : u
-          )
+          prevUsers.map(u => (u.id === userId ? { ...u, ...finalUserUpdate } : u))
         );
-        setLastUpdatedUserId(userId);
       }
-
     } catch (err) {
-      toast.error(
-        (err as any)?.response?.data?.message || 'Failed to update user role'
-      );
+      toast.error((err as any)?.response?.data?.message || 'Failed to update user role');
     } finally {
       setUpdatingRoleId(null);
     }
@@ -390,15 +344,12 @@ const AdminPortalPage: React.FC = () => {
     setIsDeletingUser(true);
     try {
       await adminApi.deleteUser(userToDelete.id);
-      setUsers((prevUsers) => prevUsers.filter((user) => user.id !== userToDelete.id));
+      setUsers(prevUsers => prevUsers.filter(user => user.id !== userToDelete.id));
       toast.success(`User ${userToDelete.name} (ID: ${userToDelete.id}) deleted successfully`);
       setIsDeleteUserModalOpen(false);
       setUserToDelete(null);
     } catch (err) {
-      toast.error(
-        (err as any)?.response?.data?.message || 'Failed to delete user'
-      );
-
+      toast.error((err as any)?.response?.data?.message || 'Failed to delete user');
     } finally {
       setIsDeletingUser(false);
     }
@@ -407,7 +358,9 @@ const AdminPortalPage: React.FC = () => {
   if (isLoading) {
     return (
       <DashboardLayout>
-        <div className="flex justify-center items-center min-h-[calc(100vh-200px)]"> {/* Adjust min-height if needed */}
+        <div className="flex justify-center items-center min-h-[calc(100vh-200px)]">
+          {' '}
+          {/* Adjust min-height if needed */}
           <LoadingSpinner size="lg" />
         </div>
       </DashboardLayout>
@@ -417,108 +370,113 @@ const AdminPortalPage: React.FC = () => {
   if (error) {
     return (
       <DashboardLayout>
-        <div className="text-center text-red-500 p-4"> {/* Added p-4 for some spacing */}
+        <div role="alert" className="text-center text-red-700 dark:text-red-300 p-4">
+          {' '}
+          {/* Added p-4 for some spacing */}
           <p>{error}</p>
         </div>
       </DashboardLayout>
     );
   }
 
-  if (users.length === 0) {
-    return (
-      <DashboardLayout>
-        <div className="p-4"> {/* Added p-4 for some spacing */}
-          <h1 className="text-2xl font-semibold mb-6 text-neutral-900 dark:text-neutral-100">Admin Portal - User Management</h1>
-          <p>No users found.</p>
-        </div>
-      </DashboardLayout>
-    );
-  }
+  const query = search.trim().toLowerCase();
+  const filteredUsers = users.filter(user =>
+    [user.name, user.email, user.id].some(value => value?.toLowerCase().includes(query))
+  );
 
   return (
     <DashboardLayout>
-      <div> {/* Main content wrapper div */}
-        <h1 className="text-2xl font-semibold mb-6 text-neutral-900 dark:text-neutral-100">Admin Portal - User Management</h1>
-        
-        <div className="overflow-x-auto bg-white shadow rounded-lg">
-          <table className="min-w-full divide-y divide-gray-200 dark:divide-neutral-700">
-            <thead className="bg-gray-50 dark:bg-neutral-800">
-              <tr>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider dark:text-neutral-300">Name</th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider dark:text-neutral-300">Email</th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider dark:text-neutral-300">Role</th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider dark:text-neutral-300 hidden sm:table-cell">Status</th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider dark:text-neutral-300 hidden sm:table-cell">Last Login</th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider dark:text-neutral-300 hidden sm:table-cell">Pending Reviews</th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider dark:text-neutral-300 hidden md:table-cell">Created At</th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider dark:text-neutral-300">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="bg-white divide-y divide-gray-200 dark:bg-neutral-900 dark:divide-neutral-700">
-              {users.map((user) => {
-                return (
-                <tr key={user.id}>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 dark:text-white">
-                    <div className="flex items-center">
-                      {user.picture && (
-                        <img className="h-8 w-8 rounded-full mr-3 object-cover" src={user.picture} alt={user.name} />
-                      )}
-                      <span>{user.name}</span>
+      <div>
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+          <h1 className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">
+            User management
+          </h1>
+          <div className="w-full sm:w-80">
+            <Input
+              type="search"
+              leftIcon={<Search size={17} aria-hidden />}
+              value={search}
+              onChange={event => setSearch(event.target.value)}
+              aria-label="Find a user"
+              placeholder="Search by name, email or ID"
+            />
+          </div>
+        </div>
+
+        {filteredUsers.length === 0 ? (
+          <p className="p-8 text-center" role="status">
+            {query ? 'No users match your search.' : 'No users found.'}
+          </p>
+        ) : (
+          <ul className="divide-y divide-neutral-200 rounded-2xl border border-neutral-200 bg-white dark:divide-neutral-700 dark:border-neutral-700 dark:bg-neutral-850">
+            {filteredUsers.map(user => (
+              <li key={user.id}>
+                <details className="group">
+                  <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl p-4 hover:bg-neutral-50 sm:px-6 dark:hover:bg-neutral-800">
+                    {user.picture && (
+                      <img
+                        className="size-10 shrink-0 rounded-full object-cover"
+                        src={user.picture}
+                        alt=""
+                      />
+                    )}
+                    <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-4">
+                      <div className="min-w-0 flex-1">
+                        <h2 className="break-words font-semibold">{user.name}</h2>
+                        <p className="break-words text-sm text-neutral-600 dark:text-neutral-300">
+                          {user.email}
+                        </p>
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm sm:mt-0">
+                        <span className="capitalize sm:w-14">{user.role}</span>
+                        <span
+                          className={
+                            user.blocked
+                              ? 'text-red-700 dark:text-red-300'
+                              : 'text-green-700 dark:text-green-300'
+                          }
+                        >
+                          {user.blocked ? 'Blocked' : 'Active'}
+                        </span>
+                        <span className="text-neutral-600 sm:w-36 dark:text-neutral-300">
+                          {user.pendingManualReviews ?? 0} pending{' '}
+                          {user.pendingManualReviews === 1 ? 'review' : 'reviews'}
+                        </span>
+                      </div>
                     </div>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-neutral-300">{user.email}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm">
-                    <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${
-                      user.role === 'admin' ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300' :
-                      user.role === 'guest' ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-300' :
-                      'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300'
-                    }`}>
-                      {user.role}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm hidden sm:table-cell">
-                    <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${
-                      user.blocked ? 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300' :
-                      'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300'
-                    }`}>
-                      {user.blocked ? 'Blocked' : 'Active'}
-                    </span>
-                  </td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-neutral-300 hidden sm:table-cell">
-                  {user.lastLogin ? formatDateTime(user.lastLogin) : 'N/A'}
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-neutral-300 hidden sm:table-cell">
-                  {user.pendingManualReviews ?? 0}
-                </td>
-                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-neutral-300 hidden md:table-cell">
-                  {user.createdAt ? formatDateTime(user.createdAt) : 'N/A'}
-                </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                    <div className="flex items-center space-x-2">
-                      <select
-                        value={user.role}
-                        onChange={(e) => handleRoleChange(user.id, e.target.value as User['role'])}
-                        disabled={updatingRoleId === user.id || isLoading}
-                        className="block w-auto pl-3 pr-10 py-1.5 text-base border-gray-300 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm rounded-md dark:bg-neutral-700 dark:border-neutral-600 dark:text-white disabled:opacity-50"
-                      >
-                        {/* 'guest' is now a settable option, so no special disabled option needed if it's current. */}
-                        {ROLES_FOR_SELECT.map((role) => (
-                          <option key={role} value={role}>
-                            {role.charAt(0).toUpperCase() + role.slice(1)}
-                          </option>
-                        ))}
-                      </select>
-                      <Button 
-                        variant="danger"
-                        size="sm" 
-                        onClick={() => {
-                          setUserToDelete({ id: user.id, name: user.name });
-                          setIsDeleteUserModalOpen(true);
-                        }}
-                        disabled={isLoading || !!updatingRoleId || isDeletingUser}
-                      >
-                        Delete User
-                      </Button>
+                    <ChevronDown
+                      className="shrink-0 transition-transform group-open:rotate-180"
+                      size={18}
+                      aria-hidden
+                    />
+                    <span className="sr-only">Manage user</span>
+                  </summary>
+                  <div className="p-4 pt-1 sm:px-6 sm:pb-5">
+                    <div className="mb-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-neutral-600 dark:text-neutral-300">
+                      <p>
+                        Last sign-in ·{' '}
+                        {user.lastLogin ? formatDateTime(user.lastLogin) : 'Unavailable'}
+                      </p>
+                      <p>
+                        Joined · {user.createdAt ? formatDateTime(user.createdAt) : 'Unavailable'}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-2 text-sm font-semibold">
+                        Role
+                        <select
+                          value={user.role}
+                          onChange={e => handleRoleChange(user.id, e.target.value as User['role'])}
+                          disabled={!!updatingRoleId || isLoadingUserDetails || isDeletingUser}
+                          className="rounded-lg border-neutral-300 py-2 pr-9 pl-3 text-sm focus:border-primary-500 focus:ring-primary-500 disabled:opacity-50 dark:border-neutral-600 dark:bg-neutral-800"
+                        >
+                          {ROLES_FOR_SELECT.map(role => (
+                            <option key={role} value={role}>
+                              {role.charAt(0).toUpperCase() + role.slice(1)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
                       <Button
                         variant="outline"
                         size="sm"
@@ -532,13 +490,18 @@ const AdminPortalPage: React.FC = () => {
                             setSelectedUserForLimits(userDetailsToDisplay);
 
                             const resetDateForInput = userDetailsToDisplay.lastUsageResetDate
-                              ? new Date(userDetailsToDisplay.lastUsageResetDate).toISOString().split('T')[0]
+                              ? new Date(userDetailsToDisplay.lastUsageResetDate)
+                                  .toISOString()
+                                  .split('T')[0]
                               : '';
 
                             setLimitInputs({
-                              maxMessagesPerMonth: userDetailsToDisplay.maxMessagesPerMonth?.toString() || '',
-                              maxReactionsPerMonth: userDetailsToDisplay.maxReactionsPerMonth?.toString() || '',
-                              maxReactionsPerMessage: userDetailsToDisplay.maxReactionsPerMessage?.toString() || '',
+                              maxMessagesPerMonth:
+                                userDetailsToDisplay.maxMessagesPerMonth?.toString() || '',
+                              maxReactionsPerMonth:
+                                userDetailsToDisplay.maxReactionsPerMonth?.toString() || '',
+                              maxReactionsPerMessage:
+                                userDetailsToDisplay.maxReactionsPerMessage?.toString() || '',
                               lastUsageResetDate: resetDateForInput,
                             });
                             setIsEditLimitsModalOpen(true);
@@ -549,10 +512,10 @@ const AdminPortalPage: React.FC = () => {
                             setIsLoadingUserDetails(false);
                           }
                         }}
-                        disabled={(isLoadingUserDetails && selectedUserForLimits?.id === user.id) || (isEditLimitsModalOpen && selectedUserForLimits?.id !== user.id) || !!updatingRoleId || isDeletingUser}
+                        disabled={isLoadingUserDetails || !!updatingRoleId || isDeletingUser}
                         isLoading={isLoadingUserDetails && selectedUserForLimits?.id === user.id}
                       >
-                        Manage Limits
+                        Usage limits
                       </Button>
                       <Button
                         variant="outline"
@@ -561,36 +524,36 @@ const AdminPortalPage: React.FC = () => {
                           setSelectedUserForModeration(user);
                           setIsLoadingUserDetails(true);
                           try {
-                          const [userRes, pendingRes] = await Promise.all([
-                            adminApi.getUserDetails(user.id),
-                            adminApi.getUserPendingModeration(user.id),
-                          ]);
-                          const normalized = normalizeUser(userRes.data);
-                          const pendingRaw = pendingRes.data?.pending || pendingRes.data || {};
-                          const pendingArr = [
-                            ...((pendingRaw.messages || []).map((m: any) => ({
-                              id: m.id,
-                              cloudinaryId: m.publicId || m.public_id || m.cloudinaryId,
-                              type: 'message',
-                            }))),
-                            ...((pendingRaw.reactions || []).map((r: any) => ({
-                              id: r.id,
-                              cloudinaryId: r.publicId || r.public_id || r.cloudinaryId,
-                              type: 'reaction',
-                            }))),
-                          ];
-                          setModerationInputs({
-                            moderateImages: !!normalized.moderateImages,
-                            moderateVideos: !!normalized.moderateVideos,
-                            pending: pendingArr,
-                          });
-                          setUsers(prev =>
-                            prev.map(u =>
-                              u.id === user.id
-                                ? { ...u, pendingManualReviews: pendingArr.length }
-                                : u,
-                            ),
-                          );
+                            const [userRes, pendingRes] = await Promise.all([
+                              adminApi.getUserDetails(user.id),
+                              adminApi.getUserPendingModeration(user.id),
+                            ]);
+                            const normalized = normalizeUser(userRes.data);
+                            const pendingRaw = pendingRes.data?.pending || pendingRes.data || {};
+                            const pendingArr = [
+                              ...(pendingRaw.messages || []).map((m: any) => ({
+                                id: m.id,
+                                cloudinaryId: m.publicId || m.public_id || m.cloudinaryId,
+                                type: 'message',
+                              })),
+                              ...(pendingRaw.reactions || []).map((r: any) => ({
+                                id: r.id,
+                                cloudinaryId: r.publicId || r.public_id || r.cloudinaryId,
+                                type: 'reaction',
+                              })),
+                            ];
+                            setModerationInputs({
+                              moderateImages: !!normalized.moderateImages,
+                              moderateVideos: !!normalized.moderateVideos,
+                              pending: pendingArr,
+                            });
+                            setUsers(prev =>
+                              prev.map(u =>
+                                u.id === user.id
+                                  ? { ...u, pendingManualReviews: pendingArr.length }
+                                  : u
+                              )
+                            );
                             setIsModerationModalOpen(true);
                           } catch (err) {
                             toast.error('Failed to fetch moderation details');
@@ -599,26 +562,37 @@ const AdminPortalPage: React.FC = () => {
                             setIsLoadingUserDetails(false);
                           }
                         }}
-                        disabled={(isLoadingUserDetails && selectedUserForModeration?.id === user.id) || isModerationModalOpen}
-                        isLoading={isLoadingUserDetails && selectedUserForModeration?.id === user.id}
+                        disabled={isLoadingUserDetails || !!updatingRoleId || isDeletingUser}
+                        isLoading={
+                          isLoadingUserDetails && selectedUserForModeration?.id === user.id
+                        }
                       >
-                        Manage Moderation
+                        Moderation
                       </Button>
+                      <button
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50 sm:ml-auto dark:text-red-300 dark:hover:bg-red-950"
+                        onClick={() => {
+                          setUserToDelete({ id: user.id, name: user.name });
+                          setIsDeleteUserModalOpen(true);
+                        }}
+                        disabled={isLoadingUserDetails || !!updatingRoleId || isDeletingUser}
+                      >
+                        <Trash2 size={16} aria-hidden /> Delete user
+                      </button>
                     </div>
-                  </td>
-                </tr>
-              );
-            })}
-            </tbody>
-          </table>
-        </div> {/* Close table wrapper div */}
+                  </div>
+                </details>
+              </li>
+            ))}
+          </ul>
+        )}
 
         {/* Delete User Confirmation Modal */}
         {userToDelete && (
           <Modal
             isOpen={isDeleteUserModalOpen}
             onClose={() => {
-              if (isDeletingUser) return; 
+              if (isDeletingUser) return;
               setIsDeleteUserModalOpen(false);
               setUserToDelete(null);
             }}
@@ -626,15 +600,17 @@ const AdminPortalPage: React.FC = () => {
             size="md"
           >
             <div className="space-y-4">
-              <p className="text-sm text-gray-600 dark:text-gray-300">
-                Are you sure you want to delete the user <span className="font-semibold">{userToDelete.name}</span> (ID: {userToDelete.id})? 
-                This action is irreversible and will remove all their messages, reactions, replies, and associated content.
+              <p className="text-sm text-neutral-600 dark:text-neutral-300">
+                Are you sure you want to delete the user{' '}
+                <span className="font-semibold">{userToDelete.name}</span> (ID: {userToDelete.id})?
+                This action is irreversible and will remove all their messages, reactions, replies,
+                and associated content.
               </p>
               <p className="text-sm font-semibold text-red-600 dark:text-red-400">
                 All data associated with this user will be permanently lost.
               </p>
             </div>
-            <div className="mt-6 flex justify-end space-x-3">
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
               <Button
                 variant="outline"
                 onClick={() => {
@@ -672,21 +648,34 @@ const AdminPortalPage: React.FC = () => {
             <div className="space-y-4">
               <div>
                 <h4 className="text-md font-semibold mb-1">Current Usage:</h4>
-                <p className="text-sm text-gray-600 dark:text-gray-300">
-                  Messages This Month: {selectedUserForLimits.currentMessagesThisMonth ?? 0} / {selectedUserForLimits.maxMessagesPerMonth != null ? selectedUserForLimits.maxMessagesPerMonth : 'Unlimited'}
+                <p className="text-sm text-neutral-600 dark:text-neutral-300">
+                  Messages This Month: {selectedUserForLimits.currentMessagesThisMonth ?? 0} /{' '}
+                  {selectedUserForLimits.maxMessagesPerMonth != null
+                    ? selectedUserForLimits.maxMessagesPerMonth
+                    : 'Unlimited'}
                 </p>
-                <p className="text-sm text-gray-600 dark:text-gray-300">
-                  Reactions Received This Month: {selectedUserForLimits.reactionsReceivedThisMonth ?? 0} / {selectedUserForLimits.maxReactionsPerMonth != null ? selectedUserForLimits.maxReactionsPerMonth : 'Unlimited'}
+                <p className="text-sm text-neutral-600 dark:text-neutral-300">
+                  Reactions Received This Month:{' '}
+                  {selectedUserForLimits.reactionsReceivedThisMonth ?? 0} /{' '}
+                  {selectedUserForLimits.maxReactionsPerMonth != null
+                    ? selectedUserForLimits.maxReactionsPerMonth
+                    : 'Unlimited'}
                 </p>
-                <p className="text-sm text-gray-600 dark:text-gray-300">
-                  Last Usage Reset Date: {selectedUserForLimits.lastUsageResetDate ? formatDate(selectedUserForLimits.lastUsageResetDate) : 'N/A'}
+                <p className="text-sm text-neutral-600 dark:text-neutral-300">
+                  Last Usage Reset Date:{' '}
+                  {selectedUserForLimits.lastUsageResetDate
+                    ? formatDate(selectedUserForLimits.lastUsageResetDate)
+                    : 'N/A'}
                 </p>
               </div>
 
-              <hr className="dark:border-neutral-700"/>
+              <hr className="dark:border-neutral-700" />
 
               <div>
-                <label htmlFor="maxMessagesPerMonth" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                <label
+                  htmlFor="maxMessagesPerMonth"
+                  className="block text-sm font-medium text-neutral-700 dark:text-neutral-300"
+                >
                   Max Messages/Month (empty for unlimited)
                 </label>
                 <Input
@@ -703,7 +692,10 @@ const AdminPortalPage: React.FC = () => {
               </div>
 
               <div>
-                <label htmlFor="maxReactionsPerMonth" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                <label
+                  htmlFor="maxReactionsPerMonth"
+                  className="block text-sm font-medium text-neutral-700 dark:text-neutral-300"
+                >
                   Max Reactions/Month (empty for unlimited)
                 </label>
                 <Input
@@ -720,7 +712,10 @@ const AdminPortalPage: React.FC = () => {
               </div>
 
               <div>
-                <label htmlFor="maxReactionsPerMessage" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                <label
+                  htmlFor="maxReactionsPerMessage"
+                  className="block text-sm font-medium text-neutral-700 dark:text-neutral-300"
+                >
                   Max Reactions/Message (empty for unlimited)
                 </label>
                 <Input
@@ -737,7 +732,10 @@ const AdminPortalPage: React.FC = () => {
               </div>
 
               <div>
-                <label htmlFor="lastUsageResetDate" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                <label
+                  htmlFor="lastUsageResetDate"
+                  className="block text-sm font-medium text-neutral-700 dark:text-neutral-300"
+                >
                   Last Usage Reset Date (YYYY-MM-DD, empty to clear)
                 </label>
                 <Input
@@ -750,9 +748,8 @@ const AdminPortalPage: React.FC = () => {
                   disabled={isUpdatingLimits}
                 />
               </div>
-
             </div>
-            <div className="mt-6 flex justify-end space-x-3">
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
               <Button
                 variant="outline"
                 onClick={() => {
@@ -798,7 +795,10 @@ const AdminPortalPage: React.FC = () => {
                   className="h-4 w-4 rounded border-neutral-300 text-primary-600 focus:ring-primary-600 dark:border-neutral-700 dark:bg-neutral-900"
                   disabled={isUpdatingModeration}
                 />
-                <label htmlFor="moderateImages" className="text-sm text-neutral-800 dark:text-neutral-100">
+                <label
+                  htmlFor="moderateImages"
+                  className="text-sm text-neutral-800 dark:text-neutral-100"
+                >
                   Moderate image uploads
                 </label>
               </div>
@@ -813,7 +813,10 @@ const AdminPortalPage: React.FC = () => {
                   className="h-4 w-4 rounded border-neutral-300 text-primary-600 focus:ring-primary-600 dark:border-neutral-700 dark:bg-neutral-900"
                   disabled={isUpdatingModeration}
                 />
-                <label htmlFor="moderateVideos" className="text-sm text-neutral-800 dark:text-neutral-100">
+                <label
+                  htmlFor="moderateVideos"
+                  className="text-sm text-neutral-800 dark:text-neutral-100"
+                >
                   Moderate video uploads
                 </label>
               </div>
@@ -821,15 +824,17 @@ const AdminPortalPage: React.FC = () => {
               {moderationInputs.pending && moderationInputs.pending.length > 0 && (
                 <div>
                   <h4 className="text-md font-semibold mb-1">Pending Manual Reviews</h4>
-                  <ul className="list-disc pl-5 text-sm text-neutral-700 dark:text-neutral-300 space-y-1">
+                  <ul className="list-disc break-all pl-5 text-sm text-neutral-700 dark:text-neutral-300 space-y-1">
                     {moderationInputs.pending.map(item => (
-                      <li key={item.id}>{item.type} - {item.cloudinaryId}</li>
+                      <li key={item.id}>
+                        {item.type} - {item.cloudinaryId}
+                      </li>
                     ))}
                   </ul>
                 </div>
               )}
             </div>
-            <div className="mt-6 flex justify-end space-x-3">
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
               <Button
                 variant="outline"
                 onClick={() => {
@@ -851,7 +856,7 @@ const AdminPortalPage: React.FC = () => {
             </div>
           </Modal>
         )}
-      </div> {/* Close main content wrapper div */}
+      </div>
     </DashboardLayout>
   );
 };

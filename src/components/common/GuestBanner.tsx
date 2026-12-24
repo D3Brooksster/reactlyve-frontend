@@ -1,21 +1,17 @@
-import React from 'react';
 import { useAuth } from '../../context/AuthContext';
 
-const GuestBanner: React.FC = () => {
+export default function GuestBanner() {
   const { user } = useAuth();
-
-  if (!user || user.role !== 'guest') {
-    return null;
-  }
-
-  const { maxMessagesPerMonth, maxReactionsPerMonth, maxReactionsPerMessage } = user;
+  if (user?.role !== 'guest') return null;
 
   return (
-    <div className="bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-300 text-sm text-center p-2">
-      You are a guest user and are limited to {maxMessagesPerMonth ?? 0} messages, {maxReactionsPerMonth ?? 0} total reactions and {maxReactionsPerMessage ?? 0} reactions per message. To upgrade please contact{' '}
-      <a href="mailto:support@reactlyve.com" className="underline">support@reactlyve.com</a>.
-    </div>
+    <aside className="bg-primary-50 px-4 py-2.5 text-center text-sm text-primary-900 dark:bg-primary-950 dark:text-primary-100">
+      <strong>Guest plan</strong> · {user.maxMessagesPerMonth ?? 0} messages and{' '}
+      {user.maxReactionsPerMonth ?? 0} reactions per month · {user.maxReactionsPerMessage ?? 0}{' '}
+      reactions per message.{' '}
+      <a href="mailto:support@reactlyve.com" className="font-bold underline underline-offset-2">
+        Ask about upgrading
+      </a>
+    </aside>
   );
-};
-
-export default GuestBanner;
+}

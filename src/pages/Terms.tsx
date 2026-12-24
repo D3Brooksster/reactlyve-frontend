@@ -4,8 +4,8 @@ import MainLayout from '../layouts/MainLayout'; // Added import
 const TermsPage: React.FC = () => {
   return (
     <MainLayout> {/* Added MainLayout wrapper */}
-      <div className="mx-auto max-w-4xl px-4 py-8 text-neutral-700 dark:text-neutral-300">
-        <h1 className="text-3xl font-bold mb-4 text-neutral-900 dark:text-neutral-100">TERMS OF SERVICE</h1>
+      <div className="policy">
+        <h1>Terms of Service</h1>
         <p className="text-sm text-gray-600 mb-6 dark:text-gray-400">Last updated June 12, 2025</p>
 
         <h2 className="text-2xl font-semibold mt-6 mb-3">AGREEMENT TO OUR LEGAL TERMS</h2>

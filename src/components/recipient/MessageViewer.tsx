@@ -1,79 +1,93 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Link, unstable_usePrompt as usePrompt } from 'react-router-dom';
-import { AxiosError } from 'axios';
-import WebcamRecorder from './WebcamRecorder';
-import PermissionRequest from './PermissionRequest';
-import PasscodeEntry from './PasscodeEntry';
-import RecordingBorder from '../common/RecordingBorder'; // Import RecordingBorder
-import DarkModeToggle from '../common/DarkModeToggle';
+import { isAxiosError } from 'axios';
+import { Clock3, Gift, RefreshCw, Send, Video } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
-import { Message } from '../../types/message';
-import { normalizeMessage } from '../../utils/normalizeKeys';
-import { reactionsApi, repliesApi } from '../../services/api';
 import { v4 as uuidv4 } from 'uuid';
 import toast from 'react-hot-toast';
-import VideoPlayer from '../dashboard/VideoPlayer'; // Added VideoPlayer import
+import WebcamRecorder from './WebcamRecorder';
+import ReactionReview, { type UploadStatus } from './ReactionReview';
+import RecipientError from './RecipientError';
+import Button from '../common/Button';
+import Input from '../common/Input';
+import RecordingBorder from '../common/RecordingBorder';
+import VideoPlayer from '../dashboard/VideoPlayer';
+import type { Message } from '../../types/message';
+import { normalizeMessage } from '../../utils/normalizeKeys';
+import { reactionsApi, repliesApi } from '../../services/api';
 import { getTransformedCloudinaryUrl } from '../../utils/mediaHelpers';
-import { MESSAGE_ERRORS, REACTION_ERRORS } from '../../components/constants/errorMessages';
+import { MESSAGE_ERRORS, REACTION_ERRORS } from '../constants/errorMessages';
 
-type PendingReaction = { id: string; blob: Blob };
+type RecordedReaction = { id: string; blob: Blob };
+type LinkSession = { id: string; started: boolean };
+
+function readSession(key: string): LinkSession | null {
+  try {
+    const stored = JSON.parse(localStorage.getItem(key) ?? 'null');
+    return typeof stored?.id === 'string' ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveSession(key: string, session: LinkSession) {
+  try {
+    localStorage.setItem(key, JSON.stringify(session));
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const MAX_RETRIES = 3;
+const COUNTDOWN_SECONDS = 5;
 
 interface MessageViewerProps {
   message: Message;
-  onRecordReply?: (messageId: string, videoBlob: Blob) => Promise<void>;
-  onSubmitPasscode: (passcode: string) => Promise<boolean>;
-  onSendTextReply?: (messageId: string, text: string) => Promise<void>;
-  onInitReactionId?: (id: string) => void;
-  linkId?: string;
+  linkId: string;
+  passcode?: string;
 }
 
-const MessageViewer: React.FC<MessageViewerProps> = ({
-  message,
-  onRecordReply,
-  onSubmitPasscode,
-  onSendTextReply,
-  onInitReactionId,
-  linkId,
-}) => {
+const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
+  const sessionKey = `reaction-session-${message.id}-${linkId}`;
+  const [alreadyStarted, setAlreadyStarted] = useState(() => !!readSession(sessionKey)?.started);
+  const [consent, setConsent] = useState(false);
+  const [recording, setRecording] = useState<RecordedReaction | null>(null);
+  const [uploadStatus, setUploadStatus] = useState<UploadStatus>('uploading');
+  const captured = useRef(false);
+  const startInFlight = useRef(false);
+  const uploadInFlight = useRef(false);
   const normalizedMessage = normalizeMessage(message);
   const [reactionId, setReactionId] = useState<string | null>(null);
-  const [recipientName, setRecipientName] = useState<string>('');
+  const [recipientName, setRecipientName] = useState('');
   const [mediaError, setMediaError] = useState(false);
   const [readyMediaUrl, setReadyMediaUrl] = useState('');
   const [mediaRetryCount, setMediaRetryCount] = useState(0);
-  const [pendingReaction, setPendingReaction] = useState<PendingReaction | null>(null);
-  const uploadInFlight = useRef(false);
 
   const [isStarting, setIsStarting] = useState(false);
-  const [isNameSubmitted, setIsNameSubmitted] = useState(false);
-  const [triggerCountdown, setTriggerCountdown] = useState(false);
-  const [webcamStatusMessage, setWebcamStatusMessage] = useState<string | null>(null);
-  const [webcamInlineError, setWebcamInlineError] = useState<string | null>(null);
-  const [showRecorder, setShowRecorder] = useState(true);
-  const [isReactionRecorded, setIsReactionRecorded] = useState(false);
-  const [permissionError, setPermissionError] = useState<string | null>(null);
-  const [passcodeVerified, setPasscodeVerified] = useState(
-    message.passcodeVerified || !message.hasPasscode
-  );
+  const [previewEnabled, setPreviewEnabled] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [sessionError, setSessionError] = useState<string | null>(null);
   const [countdownComplete, setCountdownComplete] = useState(false);
+  const revealMessage = useCallback(() => setCountdownComplete(true), []);
   const [replyText, setReplyText] = useState('');
   const [isSendingReply, setIsSendingReply] = useState(false);
   const [replyError, setReplyError] = useState<string | null>(null);
-  const [isUploading, setIsUploading] = useState(false);
-  const [showVideoReply, setShowVideoReply] = useState(false);
-  const [isUploadingReply, setIsUploadingReply] = useState(false);
   const [isWebcamRecording, setIsWebcamRecording] = useState(false);
+  const duration = normalizedMessage.reaction_length || 15;
+  const senderName = message.sender?.name || 'the sender';
 
-  const formattedDate = message.createdAt
+  const formattedDate = message.createdAt && Number.isFinite(Date.parse(message.createdAt))
     ? formatDistanceToNow(new Date(message.createdAt), { addSuffix: true })
     : '';
 
   const mediaType = normalizedMessage.mediaType;
-  const originalUrl = mediaType === 'image'
-    ? normalizedMessage.imageUrl
-    : mediaType === 'video' ? normalizedMessage.videoUrl : undefined;
+  const originalUrl =
+    mediaType === 'image'
+      ? normalizedMessage.imageUrl
+      : mediaType === 'video'
+        ? normalizedMessage.videoUrl
+        : undefined;
   const mediaUrl = useMemo(() => {
     if (!originalUrl) return '';
     const url = getTransformedCloudinaryUrl(originalUrl, normalizedMessage.fileSizeInBytes || 0);
@@ -87,25 +101,23 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
   const waitingForMedia = hasAttachment && !!mediaUrl && readyMediaUrl !== mediaUrl && !mediaError;
   const mediaUnavailable = hasAttachment && (!mediaUrl || mediaError || waitingForMedia);
 
-  const [sessionId] = useState(() => {
-    const id = uuidv4();
-    sessionStorage.setItem(
-      `reaction-session-${message.id}`,
-      JSON.stringify({ id, createdAt: Date.now() })
-    );
-    return id;
-  });
-
   // Reuse the same request if React replays the effect. After the countdown
   // the displayed attachment owns loading and error handling.
   const preloadRef = useRef<HTMLImageElement | HTMLVideoElement | null>(null);
   useEffect(() => {
-    if (!mediaUrl || !passcodeVerified || countdownComplete || mediaError) {
+    if (
+      alreadyStarted ||
+      !mediaUrl ||
+      normalizedMessage.moderationStatus === 'rejected' ||
+      countdownComplete ||
+      mediaError
+    ) {
       preloadRef.current = null;
       return;
     }
 
-    const media = preloadRef.current ?? (mediaType === 'image' ? new Image() : document.createElement('video'));
+    const media =
+      preloadRef.current ?? (mediaType === 'image' ? new Image() : document.createElement('video'));
     preloadRef.current = media;
     const timeout = window.setTimeout(() => setMediaError(true), 30000);
     const ready = () => {
@@ -126,7 +138,7 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
       media.oncanplay = null;
       media.onerror = null;
     };
-  }, [mediaUrl, mediaType, passcodeVerified, countdownComplete, mediaError]);
+  }, [alreadyStarted, mediaUrl, mediaType, normalizedMessage.moderationStatus, countdownComplete, mediaError]);
 
   const handleMediaError = useCallback(() => setMediaError(true), []);
   const retryMedia = () => {
@@ -135,47 +147,48 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
     setMediaError(false);
   };
 
+  const unfinished = isStarting || (!!reactionId && uploadStatus !== 'confirmed');
   usePrompt({
-    when: pendingReaction !== null,
-    message: 'Your reaction upload is unconfirmed. Leave this page and lose the recording?',
+    when: unfinished,
+    message: 'Your reaction hasn’t finished uploading. If you leave, you can’t record again. Leave anyway?',
   });
 
   useEffect(() => {
-    if (!pendingReaction) return;
+    if (!unfinished) return;
     const warnBeforeLeaving = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', warnBeforeLeaving);
     return () => window.removeEventListener('beforeunload', warnBeforeLeaving);
-  }, [pendingReaction]);
+  }, [unfinished]);
 
-  const uploadReaction = useCallback(async (recording: PendingReaction) => {
+  const uploadReaction = useCallback(async (take: RecordedReaction) => {
     if (uploadInFlight.current) return;
     uploadInFlight.current = true;
-    setIsUploading(true);
+    setUploadStatus('uploading');
     try {
-      const response = await reactionsApi.uploadVideoToReaction(recording.id, recording.blob);
+      const response = await reactionsApi.uploadVideoToReaction(take.id, take.blob);
       if (response.data?.success !== true) throw new Error('Reaction upload unconfirmed');
-      setPendingReaction(null);
-      setIsReactionRecorded(true);
+      setUploadStatus('confirmed');
       toast.success('Reaction uploaded successfully');
     } catch {
-      // Keep the original recording and ID for a manual retry, including on network errors.
-      setPendingReaction(recording);
+      setUploadStatus('failed');
     } finally {
       uploadInFlight.current = false;
-      setIsUploading(false);
     }
   }, []);
 
-  const handleReactionComplete = useCallback((blob: Blob) => {
-    if (!reactionId) return; // The countdown is only armed after init returns an ID.
-    const recording = { id: reactionId, blob };
-    setPendingReaction(recording);
-    setShowRecorder(false);
-    void uploadReaction(recording);
-  }, [reactionId, uploadReaction]);
+  const handleReactionComplete = useCallback(
+    (blob: Blob) => {
+      if (!reactionId || captured.current) return;
+      captured.current = true;
+      const take = { id: reactionId, blob };
+      setRecording(take);
+      void uploadReaction(take);
+    },
+    [reactionId, uploadReaction]
+  );
 
   const handleSendReply = async () => {
     const text = replyText.trim();
@@ -195,440 +208,419 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
     }
   };
 
-  const handleVideoReplyComplete = async (blob: Blob) => {
-    if (!reactionId) return;
-    setIsUploadingReply(true);
-    try {
-      await repliesApi.sendMedia(reactionId, blob);
-      toast.success('Reply uploaded');
-      setShowVideoReply(false);
-    } catch (error) {
-      console.error('Video reply error:', error);
-      toast.error('Failed to upload reply');
-    } finally {
-      setIsUploadingReply(false);
-    }
-  };
-
-
-  const handlePasscodeSubmit = async (passcode: string) => {
-    const valid = await onSubmitPasscode(passcode);
-    if (valid) setPasscodeVerified(true);
-    return valid;
-  };
+  const canStart =
+    consent && cameraReady && recipientName.trim() && !isStarting && !reactionId && !mediaUnavailable;
 
   const handleStartReaction = async () => {
-    if (isStarting || isNameSubmitted || mediaUnavailable) return;
-    if (!recipientName.trim()) {
-      setPermissionError('Please enter your name to start the reaction.');
+    if (!canStart || startInFlight.current) return;
+
+    // Persist only an opaque ID and whether the server accepted the start.
+    // A lost init response must reuse the same session, even after a reload.
+    const session = readSession(sessionKey) ?? { id: uuidv4(), started: false };
+    if (session.started) {
+      setAlreadyStarted(true);
       return;
     }
-    if (
-      (normalizedMessage.mediaType === 'image' || normalizedMessage.mediaType === 'video') &&
-      normalizedMessage.moderationStatus === 'rejected'
-    ) {
-      toast.error(MESSAGE_ERRORS.CONTENT_UNAVAILABLE);
-      setPermissionError(MESSAGE_ERRORS.CONTENT_UNAVAILABLE);
-      setIsNameSubmitted(false);
-      setTriggerCountdown(false);
+    if (!saveSession(sessionKey, session)) {
+      setSessionError('Allow site storage to keep this link limited to your first reaction.');
       return;
     }
+
+    startInFlight.current = true;
     setIsStarting(true);
+    setSessionError(null);
     try {
-      const currentSessionId = String(sessionId); // Ensure it's a string
-      const res = await reactionsApi.init(
-        message.id,
-        currentSessionId,
-        recipientName || undefined,
-        linkId
-      );
-      if (res.data.reactionId) {
-        setReactionId(res.data.reactionId);
-        onInitReactionId?.(res.data.reactionId);
-        setIsNameSubmitted(true);
-        setPermissionError(null);
-        setTriggerCountdown(true);
+      const res = await reactionsApi.init(message.id, session.id, recipientName.trim(), linkId, passcode);
+      if (!res.data.reactionId) throw new Error('Missing reaction ID');
+      saveSession(sessionKey, { id: session.id, started: true });
+      setReactionId(res.data.reactionId);
+    } catch (error) {
+      const response = isAxiosError(error) ? error.response : undefined;
+      const detail = String(response?.data?.error ?? '');
+      if (response?.status === 409 && response.data?.code === 'REACTION_ALREADY_STARTED') {
+        saveSession(sessionKey, { id: session.id, started: true });
+        setAlreadyStarted(true);
+      } else if (
+        detail.includes('This user can no longer receive reaction at this time (limit reached)') ||
+        detail.includes(REACTION_ERRORS.SENDER_MESSAGE_REACTION_LIMIT_REACHED)
+      ) {
+        setSessionError(REACTION_ERRORS.REACTION_LIMIT_CONTACT_SENDER);
+      } else if (
+        response?.status === 410 ||
+        detail === MESSAGE_ERRORS.LINK_EXPIRED ||
+        detail === MESSAGE_ERRORS.ALREADY_VIEWED ||
+        /link expired/i.test(detail)
+      ) {
+        setSessionError(MESSAGE_ERRORS.LINK_EXPIRED);
       } else {
-        throw new Error('Reaction ID not received.');
-      }
-    } catch (err) {
-      console.error('❌ Failed to initialize reaction:', err);
-      if (err instanceof AxiosError && err.response) {
-        const backendError = err.response?.data?.error;
-        // Check for the specific reaction limit error
-        if (
-          backendError &&
-          typeof backendError === 'string' &&
-          (backendError.includes(
-            'This user can no longer receive reaction at this time (limit reached)'
-          ) ||
-            backendError.includes('Reaction limit reached for this message.'))
-        ) {
-          setPermissionError(REACTION_ERRORS.REACTION_LIMIT_CONTACT_SENDER);
-          setIsNameSubmitted(false);
-          setTriggerCountdown(false);
-        } else {
-          // Default handling for other Axios errors (or if the error string changes again)
-          const backendErrorMessage = backendError || 'Failed to initialize reaction session.';
-          setPermissionError(backendErrorMessage);
-          setIsNameSubmitted(false);
-          setTriggerCountdown(false);
-        }
-      } else {
-        // Handle non-Axios errors or Axios errors without a response
-        let genericMessage = 'Unable to start a reaction session. Please refresh and try again.';
-        if (err instanceof Error && err.message) {
-          if (!String(err.message).toLowerCase().includes('status code')) {
-            genericMessage = err.message;
-          }
-        }
-        setPermissionError(genericMessage);
-        toast.error(genericMessage);
-        // Reset UI state
-        setIsNameSubmitted(false);
-        setTriggerCountdown(false);
+        setSessionError('We couldn’t start your reaction. Check your connection and try again.');
       }
     } finally {
+      startInFlight.current = false;
       setIsStarting(false);
     }
   };
 
-  const handleCountdownComplete = () => {
-    setCountdownComplete(true);
-  };
-
-  const renderErrorCard = (title: string, messageText?: string, showRefresh?: boolean) => (
-    <div className="flex min-h-[100dvh] w-full flex-col items-center justify-center bg-neutral-50 px-4 py-2 dark:bg-neutral-900 sm:py-6">
-      <div className="card mx-auto max-w-md p-6 text-center">
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-yellow-100 dark:bg-yellow-900">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            className="h-6 w-6 text-yellow-600 dark:text-yellow-400"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-            />
-          </svg>
-        </div>
-        <h3 className="text-lg font-medium text-neutral-900 dark:text-white text-center">
-          {title}
-        </h3>
-        {messageText && (
-          <div className="mt-4 rounded-md bg-blue-50 p-4 text-center dark:bg-blue-900/30">
-            <p className="text-sm font-medium text-blue-700 dark:text-blue-300 text-center">
-              {messageText}
-            </p>
-          </div>
-        )}
-        {showRefresh && (
-          <div className="mt-6 flex justify-center">
-            <button
-              onClick={() => window.location.reload()}
-              className="btn btn-primary bg-yellow-600 hover:bg-yellow-700 dark:bg-yellow-700 dark:hover:bg-yellow-600"
-            >
-              Refresh Page
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-
-  if (message.onetime && message.linkViewed) {
-    return renderErrorCard('Link Expired', MESSAGE_ERRORS.LINK_EXPIRED, true);
-  }
-
-  if (!passcodeVerified && message.hasPasscode) {
+  if (alreadyStarted) {
     return (
-      <div className="flex min-h-[100dvh] items-center justify-center bg-neutral-50 px-4 py-2 dark:bg-neutral-900">
-        <PasscodeEntry onSubmitPasscode={handlePasscodeSubmit} />
-      </div>
+      <RecipientError
+        title="Reaction already started"
+        description="You can only react once to this link. If your original tab is still open, return there to review your recording or check its upload."
+      />
     );
   }
-
-  if (permissionError) {
-    if (permissionError === REACTION_ERRORS.REACTION_LIMIT_CONTACT_SENDER) {
-      return renderErrorCard(
-        'Reaction Limit Reached',
-        REACTION_ERRORS.REACTION_LIMIT_CONTACT_SENDER,
-        true
-      );
-    }
-    if (permissionError === MESSAGE_ERRORS.CONTENT_UNAVAILABLE) {
-      return renderErrorCard(MESSAGE_ERRORS.CONTENT_UNAVAILABLE);
-    }
-    if (
-      permissionError === MESSAGE_ERRORS.LINK_EXPIRED ||
-      permissionError === MESSAGE_ERRORS.ALREADY_VIEWED ||
-      permissionError.toLowerCase().includes('link expired')
-    ) {
-      return renderErrorCard('Link Expired', MESSAGE_ERRORS.LINK_EXPIRED, true);
-    }
-
+  if (hasAttachment && normalizedMessage.moderationStatus === 'rejected') {
     return (
-      <div className="flex min-h-[100dvh] w-full flex-col items-center justify-center bg-neutral-50 px-4 py-2 dark:bg-neutral-900 sm:py-6">
-        <PermissionRequest permissionType="both" errorMessage={permissionError} />
-      </div>
+      <RecipientError
+        title="Message unavailable"
+        description="Please contact the sender about this message."
+      />
+    );
+  }
+  if (sessionError === REACTION_ERRORS.REACTION_LIMIT_CONTACT_SENDER) {
+    return (
+      <RecipientError
+        title="Reaction limit reached"
+        description="The sender can’t receive more reactions right now. Contact them to arrange a new link."
+      />
+    );
+  }
+  if (sessionError === MESSAGE_ERRORS.LINK_EXPIRED) {
+    return (
+      <RecipientError
+        title="This link has expired"
+        description="Ask the sender for a new link to open this message."
+      />
     );
   }
 
   const renderMediaError = () => (
-    <div role="alert" className="mx-auto mt-4 max-w-md rounded bg-yellow-100 p-4 text-center text-yellow-900">
+    <div
+      role="alert"
+      className="mx-auto mt-4 max-w-md rounded-xl bg-amber-50 p-4 text-center text-sm text-amber-900 dark:bg-amber-900/30 dark:text-amber-200"
+    >
       {mediaRetryCount < MAX_RETRIES ? (
         <>
           <p>Couldn’t load the {mediaType}.</p>
-          <button type="button" onClick={retryMedia} className="btn btn-secondary mt-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={retryMedia}
+            className="mt-2"
+            leftIcon={<RefreshCw size={16} />}
+          >
             Retry
-          </button>
+          </Button>
         </>
       ) : (
-        <p>Couldn’t load the {mediaType} after {MAX_RETRIES} retries.</p>
+        <p>
+          Couldn’t load the {mediaType} after {MAX_RETRIES} retries. Please contact the sender.
+        </p>
       )}
     </div>
   );
 
   const renderMessageContent = () => (
-    <div className="card w-full max-w-2xl mx-auto animate-slide-up">
+    <article
+      className="card mx-auto w-full max-w-2xl [overflow-wrap:anywhere] sm:p-8"
+      onPlayCapture={event => {
+        for (const video of event.currentTarget.querySelectorAll('video')) {
+          if (video !== event.target && !video.paused) video.pause();
+        }
+      }}
+    >
+      <h1 className="sr-only">Your message</h1>
       {message.sender && (
-        <div className="mb-4 flex items-center">
-          <div className="h-10 w-10 rounded-full bg-neutral-200 dark:bg-neutral-700 overflow-hidden">
+        <div className="mb-4 flex items-center gap-3">
+          <div className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-primary-100 font-bold text-primary-700 dark:bg-primary-900 dark:text-primary-200">
             {message.sender.picture ? (
-              <img
-                src={message.sender.picture}
-                alt={message.sender.name}
-                className="h-full w-full object-cover"
-              />
+              <img src={message.sender.picture} alt="" className="h-full w-full object-cover" />
             ) : (
-              <div className="flex items-center justify-center h-full w-full bg-primary-600 text-white">
-                {message.sender.name.charAt(0).toUpperCase()}
-              </div>
+              message.sender.name?.charAt(0).toUpperCase()
             )}
           </div>
-          <div className="ml-3">
-            <p className="font-medium text-neutral-900 dark:text-white">{message.sender.name}</p>
+          <div>
+            <p className="font-semibold text-neutral-900 dark:text-white">{message.sender.name}</p>
             <p className="text-sm text-neutral-500 dark:text-neutral-400">{formattedDate}</p>
           </div>
         </div>
       )}
 
-      <div className="prose prose-neutral dark:prose-invert">
-        <p className="whitespace-pre-wrap text-neutral-800 dark:text-neutral-200">
+      {message.content && (
+        <p className="text-lg leading-relaxed whitespace-pre-wrap text-neutral-900 dark:text-white">
           {message.content}
         </p>
-      </div>
-
-      {mediaError ? renderMediaError() : mediaUrl && (
-        <div className="mt-4 overflow-hidden rounded-lg">
-          {mediaType === 'image' ? (
-            <img
-              key={mediaUrl}
-              src={mediaUrl}
-              alt="Message attachment"
-              className="w-full object-cover"
-              onError={handleMediaError}
-            />
-          ) : (
-            <VideoPlayer
-              key={mediaUrl}
-              src={mediaUrl}
-              poster={normalizedMessage.thumbnailUrl || undefined}
-              className="w-full object-cover"
-              autoPlay={countdownComplete}
-              onError={handleMediaError}
-            />
-          )}
-        </div>
       )}
 
-      <div className="mt-6">
-        <h3 className="mb-2 text-xl font-semibold text-neutral-900 dark:text-white">
-          Reply to {message.sender?.name || 'the sender'}
-        </h3>
-        <p className="mb-4 text-neutral-600 dark:text-neutral-300">
-          Share your thoughts or say thanks—your reply means a lot!
-        </p>
-          {isReactionRecorded && (
-            <div className="mb-4 flex gap-2">
-              <button onClick={() => setShowVideoReply(true)} className="btn btn-secondary">
-                Record Video Reply
-              </button>
+      {mediaError
+        ? renderMediaError()
+        : mediaUrl && (
+            <div className="mt-4 overflow-hidden rounded-xl bg-neutral-100 dark:bg-neutral-800">
+              {mediaType === 'image' ? (
+                <img
+                  key={mediaUrl}
+                  src={mediaUrl}
+                  alt="Message attachment"
+                  className="max-h-[65dvh] w-full object-contain"
+                  onError={handleMediaError}
+                />
+              ) : (
+                <VideoPlayer
+                  key={mediaUrl}
+                  src={mediaUrl}
+                  poster={normalizedMessage.thumbnailUrl || undefined}
+                  className="w-full object-contain"
+                  autoPlay={countdownComplete}
+                  onError={handleMediaError}
+                />
+              )}
             </div>
           )}
-        {showVideoReply && (
-          <div className="mb-4">
-            <WebcamRecorder
-              isReplyMode
-              onRecordingComplete={handleVideoReplyComplete}
-              maxDuration={30000}
-              autoStart
-              hidePreviewAfterCountdown={false}
-            />
-          </div>
-        )}
-        <div className="flex items-center space-x-3">
+
+      {recording && (
+        <ReactionReview
+          recording={recording.blob}
+          uploadStatus={uploadStatus}
+          retryUpload={() => void uploadReaction(recording)}
+        />
+      )}
+      {uploadStatus === 'confirmed' && (
+        <section className="mt-6 border-t border-neutral-200 pt-5 dark:border-neutral-700">
+          <h2 className="mb-3 text-lg font-bold tracking-tight text-neutral-900 dark:text-white">
+            <label htmlFor="reply">Reply to {senderName}</label>
+          </h2>
           <textarea
+            id="reply"
+            aria-describedby="reply-count"
             value={replyText}
-            onChange={e => setReplyText(e.target.value)}
-            placeholder={`Let ${message.sender?.name || 'them'} know what you think!`}
-            className="flex-1 p-3 rounded-lg border border-neutral-300 dark:border-neutral-600 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100"
+            onChange={event => setReplyText(event.target.value)}
+            placeholder="Write a reply…"
+            className="input block min-h-24 w-full resize-y rounded-xl p-3"
             rows={3}
             maxLength={500}
             disabled={isSendingReply}
           />
-          <button
-            onClick={handleSendReply}
-            disabled={!replyText.trim() || isSendingReply || !reactionId}
-            className={`btn btn-primary ${!replyText.trim() || isSendingReply || !reactionId ? 'opacity-50 cursor-not-allowed' : ''}`}
-          >
-            {isSendingReply ? 'Sending...' : 'Send Reply'}
-          </button>
-        </div>
-        {replyError && <p className="text-sm text-red-600 mt-2">{replyError}</p>}
-        <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400">
-          {replyText.length}/500 characters
-        </p>
-        {isUploadingReply && <p className="mt-2 text-sm text-neutral-500">Uploading reply...</p>}
-      </div>
-      {isReactionRecorded && (
-        <div className="mt-8 text-center">
-          <p className="text-sm text-neutral-700 dark:text-neutral-300">
-            Get reactions to your own messages by{' '}
-            <Link
-              to="/"
-              className="font-semibold text-primary-600 hover:text-primary-700 dark:hover:text-primary-500 underline"
+          <div className="mt-2 flex items-center justify-between gap-3">
+            <p
+              id="reply-count"
+              className="text-sm tabular-nums text-neutral-600 dark:text-neutral-300"
             >
-              signing up here
-            </Link>
-            .
-          </p>
-        </div>
+              {replyText.length}/500<span className="sr-only"> characters</span>
+            </p>
+            <Button
+              onClick={handleSendReply}
+              disabled={!replyText.trim() || !reactionId}
+              isLoading={isSendingReply}
+              leftIcon={<Send size={16} />}
+            >
+              Send reply
+            </Button>
+          </div>
+          {replyError && (
+            <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">
+              {replyError}
+            </p>
+          )}
+        </section>
       )}
-    </div>
+    </article>
   );
 
   return (
     <>
       <RecordingBorder isVisible={isWebcamRecording} />
-      <div
-        className={
-          'relative flex min-h-[100dvh] w-full flex-col items-center justify-center bg-neutral-50 px-4 py-2 dark:bg-neutral-900 sm:py-6'
-        }
-      >
-        {showRecorder && !isNameSubmitted && (
-          <div className="absolute right-4 top-4">
-            <DarkModeToggle />
-          </div>
-        )}
-        {showRecorder && !isReactionRecorded && (
-          <div className="w-full max-w-md mx-auto mb-4">
+      {!recording && (
+        <section
+          className={
+            reactionId
+              ? 'sticky top-2 z-20 mx-auto mb-4 w-full max-w-lg text-center'
+              : 'card mx-auto w-full max-w-lg text-center sm:p-8'
+          }
+        >
+          {!reactionId && (
+            <>
+              {!previewEnabled && (
+                <div className="mx-auto mb-4 grid size-14 -rotate-6 place-items-center rounded-2xl bg-primary-50 text-primary-600 dark:bg-primary-900/40 dark:text-primary-300">
+                  <Gift size={28} aria-hidden="true" />
+                </div>
+              )}
+              <h1 className="text-2xl font-bold tracking-tight text-balance text-neutral-900 sm:text-3xl dark:text-white">
+                {previewEnabled ? 'Ready to react?' : 'You’ve got a surprise!'}
+              </h1>
+              <p
+                id="recording-info"
+                className="mt-3 text-pretty text-neutral-600 [overflow-wrap:anywhere] dark:text-neutral-300"
+              >
+                {previewEnabled ? (
+                  <>
+                    After a {COUNTDOWN_SECONDS}-second countdown, we’ll record {duration} seconds of
+                    video and audio and automatically send it to {senderName}.
+                  </>
+                ) : (
+                  <>
+                    To open this message, share your first reaction with {senderName}. We’ll record{' '}
+                    {duration} seconds of video and audio and send it automatically. You can watch
+                    it back, but you can’t re-record or delete it.
+                  </>
+                )}
+              </p>
+              {message.onetime && (
+                <p className="mt-3 flex items-center justify-center gap-2 text-sm font-medium text-neutral-700 dark:text-neutral-200">
+                  <Clock3 size={16} aria-hidden="true" /> This link can only be viewed once.
+                </p>
+              )}
+            </>
+          )}
+
+          {previewEnabled && (
             <WebcamRecorder
               onRecordingComplete={handleReactionComplete}
-              maxDuration={
-                normalizedMessage.reaction_length ? normalizedMessage.reaction_length * 1000 : 15000
-              }
-              countdownDuration={5}
-              onPermissionDenied={err => setPermissionError(err)}
-              autoStart={false}
-              triggerCountdownSignal={triggerCountdown}
-              onCountdownComplete={handleCountdownComplete}
-              hidePreviewAfterCountdown={true}
-              onStatusUpdate={setWebcamStatusMessage}
-              onWebcamError={setWebcamInlineError}
-              isUploading={isUploading}
-              hideUploadSpinner={isUploading}
+              maxDuration={duration * 1000}
+              countdownDuration={COUNTDOWN_SECONDS}
+              triggerCountdownSignal={!!reactionId}
+              onCountdownComplete={revealMessage}
               onRecordingStatusChange={setIsWebcamRecording}
+              onReadyChange={setCameraReady}
+              onCancel={
+                !reactionId
+                  ? () => {
+                      setCameraReady(false);
+                      setConsent(false);
+                      setPreviewEnabled(false);
+                    }
+                  : undefined
+              }
             />
-          </div>
-        )}
-        {showRecorder && !isNameSubmitted && (
-          <div className="mb-4 w-full max-w-md mx-auto">
-            <label
-              htmlFor="recipientName"
-              className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1 text-center"
-            >
-              Say hello with your name
-            </label>
-            <input
-              type="text"
-              id="recipientName"
-              value={recipientName}
-              onChange={e => setRecipientName(e.target.value)}
-              placeholder="Enter your name"
-              className="w-full p-2 border border-neutral-300 rounded-md dark:bg-neutral-700 dark:border-neutral-600 dark:text-white"
-              disabled={isStarting || isNameSubmitted}
-            />
-            {message.onetime && (
-              <div className="mt-2 rounded-md bg-red-100 p-2 text-center text-red-700 dark:bg-red-900/40 dark:text-red-300">
-                This link can only be viewed once.
-              </div>
-            )}
-            <button
-              onClick={handleStartReaction}
-              disabled={!recipientName.trim() || isStarting || isNameSubmitted || mediaUnavailable}
-              className="btn btn-primary w-full mt-2"
-            >
-              Start Reaction
-            </button>
-            {waitingForMedia && <p role="status" className="mt-2 text-center">Loading the {mediaType}…</p>}
-            {hasAttachment && !mediaUrl && <p role="alert" className="mt-2 text-center">The {mediaType} is unavailable.</p>}
-            <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400 text-center">
-              By continuing, you are accepting the{' '}
-              <Link to="/terms" className="underline hover:text-primary-600">
-                Terms and Conditions
-              </Link>
-              ,{' '}
-              <Link to="/privacy" className="underline hover:text-primary-600">
-                Privacy Policy
-              </Link>
-              , and{' '}
-              <Link to="/cookie-policy" className="underline hover:text-primary-600">
-                Cookie Policy
-              </Link>
-              .
-            </p>
-            {!permissionError && webcamStatusMessage && (
-              <p className="text-sm text-gray-500 mt-2 text-center">{webcamStatusMessage}</p>
-            )}
-            {!permissionError && webcamInlineError && (
-              <p className="text-sm text-red-600 mt-2 text-center">{webcamInlineError}</p>
-            )}
-          </div>
-        )}
-        {pendingReaction && !isUploading && (
-          <div role="alert" className="mb-4 w-full max-w-md rounded bg-yellow-100 p-4 text-center text-yellow-900">
-            <p>We couldn’t confirm your upload. Keep this tab open to retry your recording.</p>
-            <div className="mt-3 flex flex-wrap justify-center gap-2">
-              <button type="button" className="btn btn-primary" onClick={() => uploadReaction(pendingReaction)}>
-                Retry upload
-              </button>
-              <button type="button" className="btn btn-outline" onClick={() => setPendingReaction(null)}>
-                Discard recording
-              </button>
-            </div>
-          </div>
-        )}
-        {!countdownComplete && mediaError && renderMediaError()}
-        {countdownComplete && renderMessageContent()}
-      </div>
-      {isUploading && (
-        <div className="fixed inset-0 bg-black/70 flex flex-col items-center justify-center z-50">
-          <div className="h-16 w-16 animate-spin rounded-full border-8 border-neutral-300 border-t-primary-600 mb-4"></div>
-          <p className="text-white text-xl font-semibold">Uploading Reaction...</p>
-          <p className="text-neutral-200 text-md">Please wait a moment.</p>
-        </div>
+          )}
+
+          {!reactionId && (
+            <>
+              {waitingForMedia && (
+                <p role="status" className="mt-3 text-sm">
+                  Loading the {mediaType}…
+                </p>
+              )}
+              {hasAttachment && !mediaUrl && (
+                <p role="alert" className="mt-3 text-sm">
+                  The {mediaType} is unavailable.
+                </p>
+              )}
+              {mediaError && renderMediaError()}
+              {!previewEnabled ? (
+                <>
+                  <Button
+                    className="mt-6"
+                    size="lg"
+                    aria-describedby="recording-info preview-info"
+                    fullWidth
+                    leftIcon={<Video size={20} />}
+                    onClick={() => setPreviewEnabled(true)}
+                  >
+                    Enable camera and mic
+                  </Button>
+                  <p
+                    id="preview-info"
+                    className="mt-3 text-sm text-neutral-600 dark:text-neutral-300"
+                  >
+                    You’ll see a preview before you start recording.
+                  </p>
+                  <Link
+                    to="/"
+                    className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-neutral-700 hover:underline dark:text-neutral-200"
+                  >
+                    No thanks
+                  </Link>
+                </>
+              ) : (
+                <form
+                  className="mt-4 text-left"
+                  onSubmit={event => {
+                    event.preventDefault();
+                    void handleStartReaction();
+                  }}
+                >
+                  <Input
+                    label="Say hello with your name"
+                    value={recipientName}
+                    onChange={event => setRecipientName(event.target.value)}
+                    placeholder="Your name"
+                    autoComplete="given-name"
+                    disabled={isStarting}
+                  />
+                  <label className="mt-4 flex cursor-pointer items-start gap-3 text-sm leading-relaxed text-neutral-700 dark:text-neutral-200">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 size-5 shrink-0 rounded border-neutral-300 text-primary-600 focus:ring-primary-500 dark:border-neutral-600"
+                      required
+                      checked={consent}
+                      disabled={isStarting}
+                      onChange={event => setConsent(event.target.checked)}
+                    />
+                    <span>
+                      I agree to record and automatically send my first reaction. I understand
+                      I can’t re-record or delete it.
+                    </span>
+                  </label>
+                  {sessionError && (
+                    <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">
+                      {sessionError}
+                    </p>
+                  )}
+                  <Button
+                    type="submit"
+                    aria-describedby="recording-info"
+                    disabled={!canStart}
+                    isLoading={isStarting}
+                    className="mt-4"
+                    fullWidth
+                  >
+                    Start Reaction
+                  </Button>
+                  {cameraReady && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={isStarting}
+                      className="mt-1"
+                      fullWidth
+                      onClick={() => {
+                        setConsent(false);
+                        setPreviewEnabled(false);
+                        setCameraReady(false);
+                      }}
+                    >
+                      Turn off camera and mic
+                    </Button>
+                  )}
+                </form>
+              )}
+              <p className="mt-3 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                By starting, you agree to the{' '}
+                <Link to="/terms" className="underline">
+                  Terms and Conditions
+                </Link>
+                ,{' '}
+                <Link to="/privacy" className="underline">
+                  Privacy Policy
+                </Link>{' '}
+                and{' '}
+                <Link to="/cookie-policy" className="underline">
+                  Cookie Policy
+                </Link>
+                .
+              </p>
+            </>
+          )}
+        </section>
       )}
-      {isUploadingReply && (
-        <div className="fixed inset-0 bg-black/70 flex flex-col items-center justify-center z-50">
-          <div className="h-16 w-16 animate-spin rounded-full border-8 border-neutral-300 border-t-primary-600 mb-4"></div>
-          <p className="text-white text-xl font-semibold">Uploading Reply...</p>
-          <p className="text-neutral-200 text-md">Please wait a moment.</p>
-        </div>
+      {countdownComplete && renderMessageContent()}
+      {uploadStatus === 'confirmed' && (
+        <Link
+          to="/create"
+          className="mt-6 font-semibold text-primary-600 hover:underline dark:text-primary-300"
+        >
+          Send your own surprise
+        </Link>
       )}
     </>
   );

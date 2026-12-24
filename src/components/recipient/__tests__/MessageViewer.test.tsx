@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider, Route, Routes } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api, { reactionsApi } from '../../../services/api';
@@ -6,18 +6,21 @@ import View from '../../../pages/View';
 
 jest.mock('../../../services/api', () => ({
   __esModule: true,
-  default: { get: jest.fn() },
+  default: { get: jest.fn(), post: jest.fn() },
   reactionsApi: { init: jest.fn(), uploadVideoToReaction: jest.fn() },
 }));
 jest.mock('react-hot-toast', () => ({ success: jest.fn(), error: jest.fn() }));
 jest.mock('../../../utils/mediaHelpers', () => ({ getTransformedCloudinaryUrl: (url: string) => url }));
 jest.mock('../../common/DarkModeToggle', () => () => null);
 jest.mock('../WebcamRecorder', () => {
-  return function Recorder({ triggerCountdownSignal, onCountdownComplete, onRecordingComplete }: {
+  const { useEffect } = jest.requireActual('react');
+  return function Recorder({ triggerCountdownSignal, onCountdownComplete, onRecordingComplete, onReadyChange }: {
+    onReadyChange: (ready: boolean) => void;
     triggerCountdownSignal: boolean;
     onCountdownComplete: () => void;
     onRecordingComplete: (blob: Blob) => void;
   }) {
+    useEffect(() => { onReadyChange(true); }, [onReadyChange]);
     return triggerCountdownSignal ? (
       <button onClick={() => {
         onCountdownComplete();
@@ -28,11 +31,9 @@ jest.mock('../WebcamRecorder', () => {
 });
 
 async function openMessage(mediaType?: 'image' | 'video', mediaUrl = 'https://example.com/media', onetime = false) {
-  (api.get as jest.Mock)
-    .mockResolvedValueOnce({ data: { id: 'message', onetime } })
-    .mockResolvedValueOnce({
-      data: { id: 'message', content: 'Hello', mediaType, imageUrl: mediaType && mediaUrl },
-    });
+  (api.get as jest.Mock).mockResolvedValueOnce({
+    data: { id: 'message', content: 'Hello', onetime, mediaType: mediaType ?? null, imageUrl: mediaType && mediaUrl },
+  });
   (reactionsApi.init as jest.Mock).mockResolvedValue({ data: { reactionId: 'rx' } });
   const router = createMemoryRouter([{
     path: '*',
@@ -41,22 +42,87 @@ async function openMessage(mediaType?: 'image' | 'video', mediaUrl = 'https://ex
       <Route path="/about" element={<p>About</p>} />
     </Routes>,
   }], { initialEntries: ['/about', '/view/link'] });
-  render(<RouterProvider router={router} />);
-  await screen.findByLabelText(/say hello/i);
+  await act(async () => { render(<RouterProvider router={router} />); });
+  const enable = screen.getByRole('button', { name: /enable camera and mic/i });
+  expect(screen.queryByRole('button', { name: 'Start Reaction' })).not.toBeInTheDocument();
+  expect(reactionsApi.init).not.toHaveBeenCalled();
+  fireEvent.click(enable);
+  expect(screen.getByLabelText(/say hello/i)).toBeInTheDocument();
   return router;
 }
 
 async function finishRecording() {
   fireEvent.change(screen.getByLabelText(/say hello/i), { target: { value: 'Sam' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Start Reaction' }));
-  fireEvent.click(await screen.findByText('Finish recording'));
+  const start = screen.getByRole('button', { name: 'Start Reaction' });
+  expect(start).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /automatically send my first reaction/i }));
+  expect(start).toBeEnabled();
+  await act(async () => { fireEvent.click(start); });
+  await act(async () => { fireEvent.click(screen.getByText('Finish recording')); });
 }
 
+const createURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+const revokeURL = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
 beforeEach(() => {
-  jest.clearAllMocks();
+  localStorage.clear();
+  jest.resetAllMocks();
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: jest.fn(() => 'blob:first-take') });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: jest.fn() });
   jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
 });
-afterEach(() => { jest.restoreAllMocks(); });
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  if (createURL) Object.defineProperty(URL, 'createObjectURL', createURL);
+  else Reflect.deleteProperty(URL, 'createObjectURL');
+  if (revokeURL) Object.defineProperty(URL, 'revokeObjectURL', revokeURL);
+  else Reflect.deleteProperty(URL, 'revokeObjectURL');
+  jest.restoreAllMocks();
+});
+
+it('waits for a verified passcode before loading protected content and prompting for camera access', async () => {
+  const link = { data: { id: 'message', hasPasscode: true } };
+  (api.get as jest.Mock).mockResolvedValueOnce(link);
+  (reactionsApi.init as jest.Mock).mockResolvedValueOnce({ data: { reactionId: 'rx' } });
+  (reactionsApi.uploadVideoToReaction as jest.Mock).mockResolvedValueOnce({ data: { success: true } });
+  (api.post as jest.Mock)
+    .mockResolvedValueOnce({ status: 200, data: { verified: false } })
+    .mockResolvedValueOnce({
+      status: 200,
+      data: { verified: true, message: { id: 'message', hasPasscode: true, content: 'Hello', mediaType: null } },
+    });
+  const router = createMemoryRouter([{ path: '/m/:id', element: <View /> }], {
+    initialEntries: ['/m/link'],
+  });
+  await act(async () => { render(<RouterProvider router={router} />); });
+  const input = screen.getByLabelText('Passcode');
+  const submit = screen.getByRole('button', { name: /submit passcode/i });
+  expect(input).toHaveAttribute('type', 'password');
+  fireEvent.change(input, { target: { value: 'wrong' } });
+  await act(async () => { fireEvent.click(submit); });
+  expect(screen.getByText(/incorrect passcode/i)).toBeInTheDocument();
+  expect(api.get).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/enable camera and mic/i)).not.toBeInTheDocument();
+
+  fireEvent.change(input, { target: { value: 'correct' } });
+  await act(async () => { fireEvent.click(submit); });
+  expect(screen.getByRole('button', { name: /enable camera and mic/i })).toBeInTheDocument();
+  expect(api.get).toHaveBeenCalledTimes(1);
+  expect(reactionsApi.init).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Enable camera and mic'));
+  await finishRecording();
+  expect(reactionsApi.init).toHaveBeenCalledWith('message', expect.any(String), 'Sam', 'link', 'correct');
+  expect(localStorage.length).toBe(1);
+  expect(JSON.parse(localStorage.getItem(localStorage.key(0)!)!)).toEqual({ id: expect.any(String), started: true });
+});
+
+it('lets recipients leave preview without starting a reaction or consuming the link', async () => {
+  await openMessage(undefined, undefined, true);
+  fireEvent.click(screen.getByRole('button', { name: /turn off camera and mic/i }));
+  expect(screen.getByRole('button', { name: /enable camera and mic/i })).toBeInTheDocument();
+  expect(screen.queryByLabelText(/say hello/i)).not.toBeInTheDocument();
+  expect(reactionsApi.init).not.toHaveBeenCalled();
+});
 
 it('protects the same recording on Back and when switching links until upload succeeds', async () => {
   // jsdom does not implement the Request constructor used for router navigations.
@@ -79,9 +145,9 @@ it('protects the same recording on Back and when switching links until upload su
   await act(async () => { await router.navigate('/view/other'); });
   expect(confirm).toHaveBeenCalledTimes(2);
   expect(router.state.location.pathname).toBe('/view/link');
-  expect(api.get).toHaveBeenCalledTimes(2);
+  expect(api.get).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByText('Retry upload'));
-  await screen.findByText('Record Video Reply');
+  await screen.findByText('Reaction uploaded');
   expect(upload.mock.calls[1][0]).toBe('rx');
   expect(upload.mock.calls[1][1]).toBe(upload.mock.calls[0][1]);
   expect(reactionsApi.init).toHaveBeenCalledTimes(1);
@@ -111,18 +177,84 @@ it.each(['network error', 'missing confirmation'])('retries the original recordi
   expect(toast.success).not.toHaveBeenCalled();
   expect(screen.queryByText('Retry upload')).not.toBeInTheDocument();
   await act(async () => confirm());
-  await screen.findByText('Record Video Reply');
+  await screen.findByText('Reaction uploaded');
   expect(toast.success).toHaveBeenCalledTimes(1);
 });
 
-it('allows a rejected recording to be discarded without marking it as uploaded', async () => {
-  (reactionsApi.uploadVideoToReaction as jest.Mock).mockResolvedValueOnce({ data: { success: false } });
+it('keeps a failed upload available for playback without replacement or discard controls', async () => {
+  const upload = reactionsApi.uploadVideoToReaction as jest.Mock;
+  upload.mockResolvedValueOnce({ data: { success: false } });
   await openMessage();
   await finishRecording();
-  fireEvent.click(await screen.findByText('Discard recording'));
-  expect(screen.queryByText('Retry upload')).not.toBeInTheDocument();
-  expect(screen.queryByText('Record Video Reply')).not.toBeInTheDocument();
+  const preview = screen.getByLabelText('Review your reaction');
+  expect(preview).toHaveAttribute('src', 'blob:first-take');
+  expect(preview).toHaveAttribute('controls');
+  expect(URL.createObjectURL).toHaveBeenCalledWith(upload.mock.calls[0][1]);
+  expect(screen.getByText('Retry upload')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /discard|delete|record|retake|start reaction/i })).toBeNull();
+  expect(screen.queryByText('Reaction uploaded')).toBeNull();
   expect(toast.success).not.toHaveBeenCalled();
+});
+
+it('releases the local playback URL on exit and does not offer another take on reload', async () => {
+  const upload = reactionsApi.uploadVideoToReaction as jest.Mock;
+  upload.mockResolvedValueOnce({ data: { success: true } });
+  await openMessage();
+  await finishRecording();
+  expect(screen.getByText('Reaction uploaded')).toBeInTheDocument();
+  expect(screen.getByLabelText('Review your reaction')).toHaveAttribute('controls');
+  expect(screen.getByRole('button', { name: 'Send reply' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /discard|delete|record|retake|start reaction/i })).toBeNull();
+  cleanup();
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:first-take');
+
+  (api.get as jest.Mock).mockResolvedValueOnce({ data: { id: 'message', content: 'Hello', mediaType: null } });
+  const router = createMemoryRouter([{ path: '/m/:id', element: <View /> }], {
+    initialEntries: ['/m/link'],
+  });
+  await act(async () => { render(<RouterProvider router={router} />); });
+  expect(screen.getByText('Reaction already started')).toBeInTheDocument();
+  expect(screen.queryByText('Enable camera and mic')).toBeNull();
+  expect(reactionsApi.init).toHaveBeenCalledTimes(1);
+  expect(upload).toHaveBeenCalledTimes(1);
+});
+
+it('reuses the session after a lost response and respects a server-side conflict', async () => {
+  await openMessage();
+  const init = reactionsApi.init as jest.Mock;
+  init.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce({
+    isAxiosError: true, response: { status: 409, data: { code: 'REACTION_ALREADY_STARTED' } },
+  });
+  fireEvent.change(screen.getByLabelText(/say hello/i), { target: { value: 'Sam' } });
+  fireEvent.click(screen.getByRole('checkbox'));
+  const start = screen.getByRole('button', { name: 'Start Reaction' });
+  await act(async () => { fireEvent.click(start); });
+  await act(async () => { fireEvent.click(start); });
+  expect(init.mock.calls[0][1]).toEqual(init.mock.calls[1][1]);
+  expect(screen.getByText('Reaction already started')).toBeInTheDocument();
+  expect(screen.queryByText('Finish recording')).toBeNull();
+});
+
+it('shows an expired one-time link on HTTP 410 without requesting the message', async () => {
+  (api.get as jest.Mock).mockRejectedValueOnce({ isAxiosError: true, response: { status: 410 } });
+  const router = createMemoryRouter([{ path: '/m/:id', element: <View /> }], {
+    initialEntries: ['/m/link'],
+  });
+  await act(async () => { render(<RouterProvider router={router} />); });
+  expect(screen.getByText('This link has expired')).toBeInTheDocument();
+  expect(api.get).toHaveBeenCalledTimes(1);
+});
+
+it('loads the older metadata-only link format when the media type is absent', async () => {
+  (api.get as jest.Mock)
+    .mockResolvedValueOnce({ data: { id: 'message', content: 'Hello' } })
+    .mockResolvedValueOnce({ data: { id: 'message', content: 'Hello', mediaType: null } });
+  const router = createMemoryRouter([{ path: '/m/:id', element: <View /> }], {
+    initialEntries: ['/m/link'],
+  });
+  await act(async () => { render(<RouterProvider router={router} />); });
+  expect(screen.getByText('Enable camera and mic')).toBeInTheDocument();
+  expect(api.get).toHaveBeenLastCalledWith('/messages/message');
 });
 
 function trackPreloads(type: 'image' | 'video') {
@@ -130,7 +262,8 @@ function trackPreloads(type: 'image' | 'video') {
   const prototype = type === 'image' ? HTMLImageElement.prototype : HTMLMediaElement.prototype;
   jest.spyOn(prototype, 'src', 'set').mockImplementation(function (this: HTMLImageElement | HTMLVideoElement, value: string) {
     this.setAttribute('src', value);
-    requests.push(this);
+    // Only count media from the attachment fixtures, excluding page assets.
+    if (value.startsWith('https://example.com/')) requests.push(this);
   });
   return requests;
 }
@@ -149,6 +282,7 @@ it.each(['image', 'video'] as const)('bounds persistent %s preload errors to one
   expect(screen.queryByText('Retry')).not.toBeInTheDocument();
   expect(requests).toHaveLength(4);
   fireEvent.change(screen.getByLabelText(/say hello/i), { target: { value: 'Sam' } });
+  fireEvent.click(screen.getByRole('checkbox'));
   const start = screen.getByRole('button', { name: 'Start Reaction' });
   fireEvent.click(start);
   expect(reactionsApi.init).not.toHaveBeenCalled();
@@ -164,10 +298,12 @@ it('shares the retry limit across video preload and playback and preserves the m
   fireEvent.error(requests[0]);
   fireEvent.click(screen.getByText('Retry'));
   fireEvent.change(screen.getByLabelText(/say hello/i), { target: { value: 'Sam' } });
+  fireEvent.click(screen.getByRole('checkbox'));
   expect(screen.getByRole('button', { name: 'Start Reaction' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.canPlay(requests[1]);
   await finishRecording();
-  await screen.findByText('Record Video Reply');
+  await screen.findByText('Reaction uploaded');
 
   for (let attempt = 1; attempt <= 3; attempt++) {
     const video = document.querySelector('video')!;
@@ -185,7 +321,7 @@ it('keeps the retry URL on success and shows the final error after the countdown
   await openMessage('image');
   fireEvent.load(requests[0]);
   await finishRecording();
-  await screen.findByText('Record Video Reply');
+  await screen.findByText('Reaction uploaded');
   for (let attempt = 1; attempt <= 3; attempt++) {
     fireEvent.error(screen.getByAltText('Message attachment'));
     fireEvent.click(screen.getByText('Retry'));

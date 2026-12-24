@@ -1,12 +1,11 @@
-import React, { Suspense } from 'react'; // Import React and Suspense
+import React, { Suspense } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import ScrollToTop from './components/common/ScrollToTop';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import ProtectedRoute from './components/auth/ProtectedRoute';
-// import CookieBanner from './components/common/CookieBanner';
-import LoadingSpinner from './components/common/LoadingSpinner'; // Import LoadingSpinner
+import LoadingSpinner from './components/common/LoadingSpinner';
 
 // Page components using React.lazy
 const Home = React.lazy(() => import('./pages/Home'));
@@ -30,7 +29,20 @@ function App() {
     <ThemeProvider>
       <AuthProvider>
         <ScrollToTop />
-        <Suspense fallback={<div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}><LoadingSpinner size="lg" /></div>}>
+        <Suspense
+          fallback={
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'center',
+                alignItems: 'center',
+                height: '100vh',
+              }}
+            >
+              <LoadingSpinner size="lg" />
+            </div>
+          }
+        >
           <Routes>
             {/* Public routes */}
             <Route path="/" element={<Home />} />
@@ -42,32 +54,35 @@ function App() {
             <Route path="/terms" element={<TermsPage />} />
             <Route path="/privacy" element={<PrivacyPolicyPage />} />
             <Route path="/cookie-policy" element={<CookiePolicyPage />} />
-            
+
             {/* Protected routes */}
             <Route element={<ProtectedRoute />}>
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/create" element={<Create />} />
               <Route path="/profile" element={<ProfilePage />} />
-              <Route path="/message/:id" element={<Message/>} />
+              <Route path="/message/:id" element={<Message />} />
               <Route path="/reaction/:reactionId" element={<Reaction />} />
             </Route>
-            
+
             {/* Admin routes */}
             <Route element={<ProtectedRoute requireAdmin={true} />}>
               <Route path="/admin" element={<AdminPortalPage />} />
             </Route>
-            
+
             {/* 404 route */}
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
-        
-        <Toaster 
+
+        <Toaster
           position="top-right"
           toastOptions={{
             duration: 5000,
             style: {
-              background: '#333',
+              background: 'var(--color-neutral-950)',
+              borderRadius: '0.875rem',
+              fontWeight: 600,
+              fontSize: '0.9rem',
               color: '#fff',
             },
             success: {
@@ -84,7 +99,6 @@ function App() {
             },
           }}
         />
-        {/* <CookieBanner /> */} {/* Cookie management bar disabled */}
       </AuthProvider>
     </ThemeProvider>
   );

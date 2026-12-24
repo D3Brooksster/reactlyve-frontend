@@ -10,19 +10,24 @@ jest.mock('../../../services/api', () => ({
 }));
 jest.mock('../../common/ErrorToast', () => ({ showToast: jest.fn() }));
 jest.mock('../MediaUploader', () => () => null);
-jest.mock('../PasscodeCreator', () => () => null);
 
 const links = (count: number) => ({
   data: { links: Array.from({ length: count }, (_, i) => ({ id: 'link-' + i, onetime: true })) },
 });
 
-beforeEach(() => { jest.resetAllMocks(); });
+beforeEach(() => {
+  jest.resetAllMocks();
+});
 
-async function fillAndSubmit() {
+async function fillAndSubmit(count = 3) {
   render(<MessageForm />);
-  fireEvent.change(screen.getByLabelText('Your Surprise Message'), { target: { value: 'Surprise' } });
-  fireEvent.click(screen.getByLabelText('Create a one-time link'));
-  fireEvent.change(screen.getByLabelText(/number of one-time links/i), { target: { value: '3' } });
+  fireEvent.change(screen.getByLabelText('Your Surprise Message'), {
+    target: { value: 'Surprise' },
+  });
+  fireEvent.click(screen.getByLabelText('One-time only'));
+  fireEvent.change(screen.getByLabelText(/number of one-time links/i), {
+    target: { value: String(count) },
+  });
   const submit = screen.getByRole('button', { name: 'Create Message' });
   await waitFor(() => expect(submit).toBeEnabled());
   fireEvent.click(submit);
@@ -30,7 +35,12 @@ async function fillAndSubmit() {
 
 async function submitThreeLinks() {
   (messagesApi.createWithFormData as jest.Mock).mockResolvedValue({
-    data: { id: 'message', shareableLink: 'https://example.com/view/message' },
+    data: {
+      id: 'message',
+      shareableLink: 'https://example.com/m/link-0',
+      onetime: true,
+      singleUseOnly: true,
+    },
   });
   (messageLinksApi.create as jest.Mock)
     .mockResolvedValueOnce({ data: {} })
@@ -43,7 +53,9 @@ async function submitThreeLinks() {
 it('keeps the draft and skips one-time links when message creation is explicitly rejected', async () => {
   (messagesApi.createWithFormData as jest.Mock).mockResolvedValueOnce({ data: { success: false } });
   await fillAndSubmit();
-  await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+  await waitFor(() =>
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }))
+  );
   expect(screen.getByLabelText('Your Surprise Message')).toHaveValue('Surprise');
   expect(messageLinksApi.create).not.toHaveBeenCalled();
   expect(messageLinksApi.list).not.toHaveBeenCalled();
@@ -53,18 +65,24 @@ it('counts distinct one-time links and ignores duplicate and reusable rows', asy
   const partial = links(2);
   partial.data.links.push({ id: 'link-0', onetime: true }, { id: 'public', onetime: false });
   (messageLinksApi.list as jest.Mock)
-    .mockResolvedValueOnce(partial).mockResolvedValueOnce(links(2)).mockResolvedValueOnce(links(3));
+    .mockResolvedValueOnce(partial)
+    .mockResolvedValueOnce(links(2))
+    .mockResolvedValueOnce(links(3));
   await submitThreeLinks();
   expect(screen.getAllByRole('listitem')).toHaveLength(2);
   fireEvent.click(screen.getByText('Retry missing links'));
   await screen.findByText('3 of 3 one-time links created.');
-  expect(messageLinksApi.create).toHaveBeenCalledTimes(4);
+  expect(messageLinksApi.create).toHaveBeenCalledTimes(3);
   expect(messagesApi.createWithFormData).toHaveBeenCalledTimes(1);
 });
 
 it.each([
   { reason: 'failed response', data: { ...links(2).data, success: false } },
-  { reason: 'missing link ID', data: { links: [{ onetime: true }, { onetime: true, id: 'link-1' }] } },
+  { reason: 'stale link list', data: links(0).data },
+  {
+    reason: 'missing link ID',
+    data: { links: [{ onetime: true }, { onetime: true, id: 'link-1' }] },
+  },
 ])('requires a refresh before retrying an unreliable list ($reason)', async ({ data }) => {
   (messageLinksApi.list as jest.Mock)
     .mockResolvedValueOnce(links(2))
@@ -76,13 +94,15 @@ it.each([
   expect(screen.getAllByRole('listitem')).toHaveLength(2);
   fireEvent.click(refresh);
   await screen.findByText('3 of 3 one-time links created.');
-  expect(messageLinksApi.create).toHaveBeenCalledTimes(3);
+  expect(messageLinksApi.create).toHaveBeenCalledTimes(2);
   expect(messagesApi.createWithFormData).toHaveBeenCalledTimes(1);
 });
 
 it('reports a partial batch and retries only its missing link on the same message', async () => {
   (messageLinksApi.list as jest.Mock)
-    .mockResolvedValueOnce(links(2)).mockResolvedValueOnce(links(2)).mockResolvedValueOnce(links(3));
+    .mockResolvedValueOnce(links(2))
+    .mockResolvedValueOnce(links(2))
+    .mockResolvedValueOnce(links(3));
   await submitThreeLinks();
   expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
   expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
@@ -92,17 +112,22 @@ it('reports a partial batch and retries only its missing link on the same messag
   expect(screen.getAllByRole('listitem')).toHaveLength(3);
   expect(screen.queryByText('Retry missing links')).not.toBeInTheDocument();
   expect(messagesApi.createWithFormData).toHaveBeenCalledTimes(1);
-  expect(messageLinksApi.create).toHaveBeenCalledTimes(4);
+  expect(messageLinksApi.create).toHaveBeenCalledTimes(3);
   const calls = (messageLinksApi.create as jest.Mock).mock.calls;
-  expect(calls[3]).toEqual(['message', true, calls[1][2]]);
+  expect(calls[2]).toEqual(['message', true, calls[1][2]]);
   expect(calls[1][2]).toEqual(expect.any(String));
 });
 
 it('deduplicates the original POST even if it commits after the retry refresh', async () => {
   (messagesApi.createWithFormData as jest.Mock).mockResolvedValue({
-    data: { id: 'message', shareableLink: 'https://example.com/view/message' },
+    data: {
+      id: 'message',
+      shareableLink: 'https://example.com/m/link-0',
+      onetime: true,
+      singleUseOnly: true,
+    },
   });
-  const stored = new Set<string>();
+  const stored = new Set<string>(['link-0']);
   let completeOriginal!: () => void;
   const create = messageLinksApi.create as jest.Mock;
   create.mockImplementation(async (_id, _onetime, key = 'unkeyed-' + create.mock.calls.length) => {
@@ -122,12 +147,17 @@ it('deduplicates the original POST even if it commits after the retry refresh', 
   expect(messageLinksApi.list).toHaveBeenCalledTimes(3);
   completeOriginal();
   expect(stored.size).toBe(3);
-  expect(create.mock.calls[3][2]).toBe(create.mock.calls[1][2]);
+  expect(create.mock.calls[2][2]).toBe(create.mock.calls[1][2]);
 });
 
 it('reports all distinct links if the list contains more than the requested count', async () => {
   (messagesApi.createWithFormData as jest.Mock).mockResolvedValue({
-    data: { id: 'message', shareableLink: 'https://example.com/view/message' },
+    data: {
+      id: 'message',
+      shareableLink: 'https://example.com/m/link-0',
+      onetime: true,
+      singleUseOnly: true,
+    },
   });
   (messageLinksApi.create as jest.Mock).mockResolvedValue({ data: {} });
   (messageLinksApi.list as jest.Mock).mockResolvedValue(links(4));
@@ -137,23 +167,29 @@ it('reports all distinct links if the list contains more than the requested coun
   expect(screen.queryByText('Retry missing links')).not.toBeInTheDocument();
 });
 
-it('lets the sender copy the primary URL while optional links are still loading', async () => {
-  const shareableLink = 'https://example.com/view/message';
-  (messagesApi.createWithFormData as jest.Mock).mockResolvedValue({ data: { id: 'message', shareableLink } });
+it('keeps the first one-time link available while the other two are loading', async () => {
+  const shareableLink = 'https://example.com/m/link-0';
+  (messagesApi.createWithFormData as jest.Mock).mockResolvedValue({
+    data: { id: 'message', shareableLink, onetime: true, singleUseOnly: true },
+  });
   (messageLinksApi.create as jest.Mock).mockResolvedValue({ data: {} });
   let finish!: () => void;
-  (messageLinksApi.list as jest.Mock).mockReturnValue(new Promise(resolve => {
-    finish = () => resolve(links(3));
-  }));
+  (messageLinksApi.list as jest.Mock).mockReturnValue(
+    new Promise(resolve => {
+      finish = () => resolve(links(3));
+    })
+  );
   const writeText = jest.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   await fillAndSubmit();
   await waitFor(() => expect(messageLinksApi.list).toHaveBeenCalled());
-  expect(screen.getByLabelText('Shareable Link')).toHaveValue(shareableLink);
+  expect(screen.getByLabelText('One-time link 1')).toHaveValue(shareableLink);
   expect(screen.getByRole('status')).toHaveTextContent('Checking links');
   expect(screen.getByRole('button', { name: /checking links/i })).toBeDisabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Copy Link' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Copy One-time link 1' }));
   expect(writeText).toHaveBeenCalledWith(shareableLink);
+  expect(messageLinksApi.create).toHaveBeenCalledTimes(2);
+  expect(screen.queryByLabelText('Shareable Link')).not.toBeInTheDocument();
   await act(async () => finish());
   await screen.findByText('3 of 3 one-time links created.');
   expect(messagesApi.createWithFormData).toHaveBeenCalledTimes(1);
@@ -161,19 +197,110 @@ it('lets the sender copy the primary URL while optional links are still loading'
 
 it('checks for a lost acknowledgement and avoids a duplicate when the list was unavailable', async () => {
   (messageLinksApi.list as jest.Mock)
-    .mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(links(3));
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(links(3));
   await submitThreeLinks();
+  expect(screen.getByLabelText('One-time link 1')).toHaveValue('https://example.com/m/link-0');
   fireEvent.click(screen.getByText('Refresh links'));
   await screen.findByText('3 of 3 one-time links created.');
-  expect(messageLinksApi.create).toHaveBeenCalledTimes(3);
+  expect(messageLinksApi.create).toHaveBeenCalledTimes(2);
 });
 
 it('does not retry a POST if the missing link has appeared on the server', async () => {
   (messageLinksApi.list as jest.Mock)
-    .mockResolvedValueOnce(links(2)).mockResolvedValueOnce(links(3));
+    .mockResolvedValueOnce(links(2))
+    .mockResolvedValueOnce(links(3));
   await submitThreeLinks();
   fireEvent.click(screen.getByText('Retry missing links'));
   await screen.findByText('3 of 3 one-time links created.');
-  expect(messageLinksApi.create).toHaveBeenCalledTimes(3);
+  expect(messageLinksApi.create).toHaveBeenCalledTimes(2);
   expect(messagesApi.createWithFormData).toHaveBeenCalledTimes(1);
+});
+
+it('requires a valid passcode when protection is selected and submits the chosen recording length', async () => {
+  (messagesApi.createWithFormData as jest.Mock).mockResolvedValueOnce({
+    data: { id: 'message', shareableLink: 'https://example.com/view/message' },
+  });
+  render(<MessageForm />);
+  fireEvent.change(screen.getByLabelText('Your Surprise Message'), {
+    target: { value: 'Surprise' },
+  });
+  const submit = screen.getByRole('button', { name: 'Create Message' });
+  await waitFor(() => expect(submit).toBeEnabled());
+
+  fireEvent.click(screen.getByLabelText('Protect this message with a passcode'));
+  await waitFor(() => expect(submit).toBeDisabled());
+  fireEvent.change(screen.getByLabelText('Passcode'), { target: { value: '123' } });
+  expect(screen.getByText('Enter at least 4 characters.')).toBeInTheDocument();
+  expect(submit).toBeDisabled();
+
+  fireEvent.change(screen.getByLabelText('Passcode'), { target: { value: 'ABCD' } });
+  fireEvent.change(screen.getByLabelText('Reaction length'), { target: { value: '25' } });
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+  expect(await screen.findByLabelText('Shareable Link')).toHaveValue(
+    'https://example.com/view/message'
+  );
+  const data = (messagesApi.createWithFormData as jest.Mock).mock.calls[0][0] as FormData;
+  expect(data.get('reaction_length')).toBe('25');
+  expect(data.get('hasPasscode')).toBe('true');
+  expect(data.get('passcode')).toBe('ABCD');
+});
+
+it('creates just the initial one-time link and sends both flags', async () => {
+  (messagesApi.createWithFormData as jest.Mock).mockResolvedValueOnce({
+    data: { id: 'message', shareableLink: '/m/first', onetime: true, singleUseOnly: true },
+  });
+  await fillAndSubmit(1);
+  expect(await screen.findByLabelText('One-time link 1')).toHaveValue(
+    window.location.origin + '/m/first'
+  );
+  expect(screen.queryByLabelText('Shareable Link')).not.toBeInTheDocument();
+  expect(screen.queryByText('Reusable')).not.toBeInTheDocument();
+  const data = (messagesApi.createWithFormData as jest.Mock).mock.calls[0][0] as FormData;
+  expect(data.get('onetime')).toBe('true');
+  expect(data.get('singleUseOnly')).toBe('true');
+  expect(messageLinksApi.create).not.toHaveBeenCalled();
+  expect(messageLinksApi.list).not.toHaveBeenCalled();
+});
+
+it.each([
+  { onetime: false },
+  { onetime: true, singleUseOnly: false },
+  { onetime: true },
+  { onetime: undefined },
+])('does not share a URL when one-time creation was not confirmed (%j)', async flags => {
+  (messagesApi.createWithFormData as jest.Mock).mockResolvedValueOnce({
+    data: { id: 'message', shareableLink: '/m/wrong', ...flags },
+  });
+  await fillAndSubmit();
+  expect(await screen.findByRole('alert')).toHaveTextContent('couldn’t confirm your link settings');
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  expect(messageLinksApi.create).not.toHaveBeenCalled();
+  expect(messageLinksApi.list).not.toHaveBeenCalled();
+});
+
+it('switches back to reusable without requesting any extra links', async () => {
+  (messagesApi.createWithFormData as jest.Mock).mockResolvedValueOnce({
+    data: { id: 'message', shareableLink: 'https://example.com/m/reusable', onetime: false },
+  });
+  render(<MessageForm />);
+  fireEvent.change(screen.getByLabelText('Your Surprise Message'), {
+    target: { value: 'Surprise' },
+  });
+  fireEvent.click(screen.getByLabelText('One-time only'));
+  fireEvent.change(screen.getByLabelText(/number of one-time links/i), { target: { value: '8' } });
+  fireEvent.click(screen.getByLabelText('Reusable'));
+  expect(screen.queryByLabelText(/number of one-time links/i)).not.toBeInTheDocument();
+  const submit = screen.getByRole('button', { name: 'Create Message' });
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+  expect(await screen.findByLabelText('Shareable Link')).toHaveValue(
+    'https://example.com/m/reusable'
+  );
+  expect(messageLinksApi.create).not.toHaveBeenCalled();
+  expect(messageLinksApi.list).not.toHaveBeenCalled();
+  const data = (messagesApi.createWithFormData as jest.Mock).mock.calls[0][0] as FormData;
+  expect(data.get('onetime')).toBe('false');
+  expect(data.has('singleUseOnly')).toBe(false);
 });

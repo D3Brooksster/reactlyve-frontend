@@ -11,7 +11,8 @@ export interface Message {
   hasPasscode?: boolean;
   requiresPasscode?: boolean;
   passcode?: string;
-  shareableLink: string;
+  shareableLink?: string | null;
+  singleUseOnly?: boolean;
   link?: string;
   url?: string;
   viewCount?: number;

@@ -1,419 +1,208 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import axios from 'axios';
+import { useEffect, useState } from 'react';
+import { Eye, MessageCircle, Percent, RefreshCw, Smile } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { MESSAGE_ROUTES, REACTION_ROUTES } from '../components/constants/apiRoutes.ts';
-import { useAuth } from '../context/AuthContext';
-import { MessageWithReactions } from '../types/message';
-import { Reaction } from '../types/reaction';
+import { MESSAGE_ROUTES } from '../components/constants/apiRoutes';
+import type { MessageWithReactions } from '../types/message';
 import DashboardLayout from '../layouts/DashboardLayout';
 import MessageList from '../components/dashboard/MessageList';
-import ReactionViewer from '../components/dashboard/ReactionViewer';
 import Modal from '../components/common/Modal';
 import Button from '../components/common/Button';
-import api, { messagesApi } from '@/services/api.ts';
+import api, { messagesApi } from '../services/api';
 
-const Dashboard: React.FC = () => {
-  const { user } = useAuth();
-  const navigate = useNavigate();
-  
-  const [messages, setMessages] = useState<MessageWithReactions[]>([]);
+const pageSize = 20;
+
+interface DashboardData {
+  messages: MessageWithReactions[];
+  stats: {
+    totalMessages: number;
+    totalReactions: number;
+    viewRate: string;
+    reactionRate: string;
+  };
+}
+
+const percent = (value: string) => {
+  const rate = parseFloat(value);
+  return Number.isFinite(rate) ? `${Math.round(rate)}%` : '—';
+};
+
+function Overview({ stats }: Pick<DashboardData, 'stats'>) {
+  const metrics = [
+    { label: 'Messages', value: stats.totalMessages, icon: MessageCircle },
+    { label: 'View rate', value: percent(stats.viewRate), icon: Eye },
+    { label: 'Reactions', value: stats.totalReactions, icon: Smile },
+    { label: 'Reaction rate', value: percent(stats.reactionRate), icon: Percent },
+  ];
+
+  return (
+    <dl className="mb-8 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-neutral-200 bg-neutral-200 sm:grid-cols-4 dark:border-neutral-700 dark:bg-neutral-700">
+      {metrics.map(({ label, value, icon: Icon }) => (
+        <div key={label} className="bg-white p-4 sm:p-5 lg:px-7 dark:bg-neutral-850">
+          <dt className="flex items-center gap-2 text-sm font-medium text-neutral-600 dark:text-neutral-300">
+            <Icon
+              className="shrink-0 text-primary-600 dark:text-primary-400"
+              size={17}
+              aria-hidden
+            />
+            {label}
+          </dt>
+          <dd className="mt-2 text-2xl font-bold tracking-tight tabular-nums text-neutral-900 sm:text-3xl dark:text-white">
+            {value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export default function Dashboard() {
+  const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [messageToDelete, setMessageToDelete] = useState<string | null>(null);
-  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
-  const [currentPage,setCurrentPage] = useState(1);
-  const [limit] = useState(20);
-  const [stats, setStats] = useState({
-    totalMessages: 0,
-    totalReactions: 0,
-    viewRate: 0,
-    reactionRate: 0,
-  });
-  
-  interface DashboardApiResponse {
-      messages: MessageWithReactions[];
-      stats: {
-        totalMessages: number;
-        totalReactions: number;
-        viewRate: string;         // e.g. "85.23%"
-        reactionRate: string;     // returned by backend but not used here
-        viewedMessages: number;
-      };
-    }
+  const [failed, setFailed] = useState(false);
+  const [messageToDelete, setMessageToDelete] = useState<MessageWithReactions | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [page, setPage] = useState(1);
+  const [refresh, setRefresh] = useState(0);
 
-useEffect(() => {
-  const fetchMessages = async () => {
-    try {
-      setLoading(true);
-
-      const response = await api.get<DashboardApiResponse>(
-        `${MESSAGE_ROUTES.GET_ALL}?page=${currentPage}&limit=${limit}`
-      );
-
-      const { messages: fetchedMessages, stats: fetchedStats } = response.data;
-
-      setMessages(fetchedMessages);
-
-      const {
-        totalMessages,
-        totalReactions,
-        viewRate,
-        viewedMessages,
-      } = fetchedStats;
-
-      const safeViewedMessages = Number(viewedMessages) || 0;
-
-      const messagesWithReactions = Array.isArray(fetchedMessages)
-        ? fetchedMessages.filter(
-            (msg: MessageWithReactions) =>
-              Array.isArray(msg.reactions) && msg.reactions.length > 0
-          ).length
-        : 0;
-
-      const parsedViewRate = parseFloat(viewRate);
-      const safeViewRate = isNaN(parsedViewRate) ? 0 : parsedViewRate;
-
-      setStats({
-        totalMessages: Number(totalMessages) || 0,
-        totalReactions: Number(totalReactions) || 0,
-        viewRate: safeViewRate,
-        reactionRate:
-          safeViewedMessages > 0
-            ? parseFloat(((messagesWithReactions / safeViewedMessages) * 100).toFixed(2))
-            : 0,
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setFailed(false);
+    api
+      .get<DashboardData>(`${MESSAGE_ROUTES.GET_ALL}?page=${page}&limit=${pageSize}`)
+      .then(({ data }) => {
+        if (!active) return;
+        const lastPage = Math.max(1, Math.ceil(data.stats.totalMessages / pageSize));
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
+        }
+        setData(data);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
-    } catch (error) {
-      console.error('Error fetching messages:', error);
-      toast.error('Failed to load your messages. Please try again');
-    } finally {
-      setLoading(false);
-    }
-  };
+    return () => {
+      active = false;
+    };
+  }, [page, refresh]);
 
-  fetchMessages();
-}, [currentPage, messageToDelete]);
-
-  // handle page change
-  const handlepagechange = (page:number)=>{
-    setCurrentPage(page)
-
-  }
-  
-  // Handle message deletion
-  const handleDeleteMessage = (messageId: string) => {
-    setMessageToDelete(messageId);
-    setDeleteModalOpen(true);
-  };
-  
-  // Confirm message deletion
   const confirmDeleteMessage = async () => {
     if (!messageToDelete) return;
-  
+    setDeleting(true);
     try {
-      await messagesApi.delete(messageToDelete); 
-  
-      setMessages(prevMessages =>
-        prevMessages.filter(msg => msg.id !== messageToDelete)
-      );
-  
-      toast.success('Message deleted successfully');
-    } catch (error) {
-      console.error('Error deleting message:', error);
-      toast.error('Failed to delete the message. Please try again');
-    } finally {
+      await messagesApi.delete(messageToDelete.id);
       setMessageToDelete(null);
-      setDeleteModalOpen(false);
+      toast.success('Message deleted');
+      if (data?.messages.length === 1 && page > 1) {
+        setPage(page - 1);
+      } else {
+        setRefresh(value => value + 1);
+      }
+    } catch {
+      toast.error('Could not delete this message. Please try again.');
+    } finally {
+      setDeleting(false);
     }
   };
 
-  const handleViewMessage = (messageId: string) => {
-      navigate(`/message/${messageId}`);
-    };
-  
-  // Handle viewing a reaction
-  const handleViewReaction = (reactionId: string) => {
-     navigate(`/reaction/${reactionId}`);
-    };
-
-  
-  // Handle deleting a reaction
-  // const handleDeleteReaction = async (reactionId: string) => {
-  //   try {
-
-  //     await api.delete(MESSAGE_ROUTES.DELETE(reactionId))
-      
-  //     // Update messages state
-  //     setMessages(prevMessages => 
-  //       prevMessages.map(msg => ({
-  //         ...msg,
-  //         reactions: msg.reactions.filter(r => r.id !== reactionId)
-  //       }))
-  //     );
-      
-  //     // Close the reaction viewer
-  //     setSelectedReaction(null);
-      
-  //     toast.success('Reaction deleted successfully.');
-  //   } catch (error) {
-  //     console.error('Error deleting reaction:', error);
-  //     toast.error('Failed to delete the reaction. Please try again.');
-  //   }
-  // };
-  
-  // Helper function to truncate strings
-  const truncateString = (str: string, maxLength: number): string => {
-    if (str.length <= maxLength) return str;
-    return str.substring(0, maxLength - 3) + '...';
+  const pages = Math.ceil((data?.stats.totalMessages ?? 0) / pageSize);
+  const closeDialog = () => {
+    if (!deleting) setMessageToDelete(null);
   };
-  
+
   return (
     <DashboardLayout>
-      <div className="pb-12">
-        {/* Page header */}
-        <div className="mb-8 flex flex-col items-start sm:flex-row sm:items-center sm:justify-between">
-          <div className="mb-4 sm:mb-0">
-            <h1 className="text-2xl font-bold text-neutral-900 dark:text-white">
-              Your Dashboard
-            </h1>
-            <p className="mt-1 text-neutral-500 dark:text-neutral-400">
-              Manage your surprise messages and view reactions.
-            </p>
-          </div>
-          
-          <Link
-            to="/create"
-            className="inline-flex items-center self-start rounded-md bg-primary-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 dark:bg-primary-700 dark:hover:bg-primary-600 sm:self-auto"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              className="-ml-1 mr-2 h-5 w-5"
-              viewBox="0 0 20 20"
-              fill="currentColor"
-            >
-              <path
-                fillRule="evenodd"
-                d="M10 5a1 1 0 011 1v3h3a1 1 0 110 2h-3v3a1 1 0 11-2 0v-3H6a1 1 0 110-2h3V6a1 1 0 011-1z"
-                clipRule="evenodd"
-              />
-            </svg>
-            New Message
-          </Link>
-        </div>
-        
-        {/* Stats overview */}
-        <div className="mb-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="overflow-hidden rounded-lg bg-white shadow dark:bg-neutral-800">
-            <div className="px-4 py-5 sm:p-6">
-              <div className="flex items-center">
-                <div className="flex-shrink-0 rounded-md bg-primary-100 p-3 dark:bg-primary-900/30">
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="h-6 w-6 text-primary-600 dark:text-primary-400"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"
-                    />
-                  </svg>
-                </div>
-                <div className="ml-5 w-0 flex-1">
-                  <dl>
-                    <dt className="truncate text-sm font-medium text-neutral-500 dark:text-neutral-400">
-                      Total Messages
-                    </dt>
-                    <dd>
-                      <div className="text-lg font-medium text-neutral-900 dark:text-white">
-                        {stats.totalMessages}
-                      </div>
-                    </dd>
-                  </dl>
-                </div>
-              </div>
-            </div>
-          </div>
-          
-          <div className="overflow-hidden rounded-lg bg-white shadow dark:bg-neutral-800">
-            <div className="px-4 py-5 sm:p-6">
-              <div className="flex items-center">
-                <div className="flex-shrink-0 rounded-md bg-green-100 p-3 dark:bg-green-900/30">
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="h-6 w-6 text-green-600 dark:text-green-400"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                    />
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-                    />
-                  </svg>
-                </div>
-                <div className="ml-5 w-0 flex-1">
-                  <dl>
-                    <dt className="truncate text-sm font-medium text-neutral-500 dark:text-neutral-400">
-                      View Rate
-                    </dt>
-                    <dd>
-                      <div className="text-lg font-medium text-neutral-900 dark:text-white">
-                        {stats.viewRate.toFixed(0)}%
-                      </div>
-                    </dd>
-                  </dl>
-                </div>
-              </div>
-            </div>
-          </div>
-          
-          <div className="overflow-hidden rounded-lg bg-white shadow dark:bg-neutral-800">
-            <div className="px-4 py-5 sm:p-6">
-              <div className="flex items-center">
-                <div className="flex-shrink-0 rounded-md bg-red-100 p-3 dark:bg-red-900/30">
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="h-6 w-6 text-red-600 dark:text-red-400"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"
-                    />
-                  </svg>
-                </div>
-                <div className="ml-5 w-0 flex-1">
-                  <dl>
-                    <dt className="truncate text-sm font-medium text-neutral-500 dark:text-neutral-400">
-                      Total Reactions
-                    </dt>
-                    <dd>
-                      <div className="text-lg font-medium text-neutral-900 dark:text-white">
-                        {stats.totalReactions}
-                      </div>
-                    </dd>
-                  </dl>
-                </div>
-              </div>
-            </div>
-          </div>
-          
-          <div className="overflow-hidden rounded-lg bg-white shadow dark:bg-neutral-800">
-            <div className="px-4 py-5 sm:p-6">
-              <div className="flex items-center">
-                <div className="flex-shrink-0 rounded-md bg-yellow-100 p-3 dark:bg-yellow-900/30">
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="h-6 w-6 text-yellow-600 dark:text-yellow-400"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M14.828 14.828a4 4 0 01-5.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                    />
-                  </svg>
-                </div>
-                <div className="ml-5 w-0 flex-1">
-                  <dl>
-                    <dt className="truncate text-sm font-medium text-neutral-500 dark:text-neutral-400">
-                      Reaction Rate (Viewed Messages)
-                    </dt>
-                    <dd>
-                      <div className="text-lg font-medium text-neutral-900 dark:text-white">
-                        {stats.reactionRate.toFixed(0)}%
-                      </div>
-                    </dd>
-                  </dl>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-        
-        {/* Message list */}
-        <div className="overflow-hidden rounded-lg bg-white shadow dark:bg-neutral-800">
-          <div className="px-4 py-5 sm:p-6">
-            <div className="mt-4">
-              <MessageList
-                messages={messages}
-                onDeleteMessage={handleDeleteMessage}
-                onViewMessage={handleViewMessage}
-                onViewReaction={handleViewReaction}
-                loading={loading}
-              />
-            </div>
-          </div>
-        </div>
-        <div className='flex justify-end items-center mt-4'>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">
+          Dashboard
+        </h1>
+        {data && !failed && (
           <Button
-          variant='outline'
-          onClick={()=>handlepagechange(currentPage -1)}
-          disabled = {currentPage === 1}
+            variant="outline"
+            size="sm"
+            leftIcon={<RefreshCw size={16} aria-hidden />}
+            isLoading={loading}
+            onClick={() => setRefresh(value => value + 1)}
           >
-            Previous
+            Refresh
           </Button>
-          <span className='mx-2 text-neutral-500 dark:text-neutral-400'>
-            Page {currentPage} of {Math.ceil( stats.totalMessages / limit)}
-          </span>
-          <Button
-          variant='outline'
-          onClick={()=>handlepagechange(currentPage + 1)}
-          disabled = {currentPage === Math.ceil(stats.totalMessages / limit)}
-          >
-            Next
-          </Button>
-          
-        </div>
+        )}
       </div>
+      {failed ? (
+        <div
+          role="alert"
+          className="rounded-2xl border border-neutral-200 bg-white px-5 py-12 text-center dark:border-neutral-700 dark:bg-neutral-850"
+        >
+          <p className="mb-4 font-semibold">We couldn’t load your messages.</p>
+          <Button variant="outline" onClick={() => setRefresh(value => value + 1)}>
+            Try again
+          </Button>
+        </div>
+      ) : (
+        <>
+          {data && data.stats.totalMessages > 0 && <Overview stats={data.stats} />}
+          <MessageList
+            messages={data?.messages ?? []}
+            onDeleteMessage={setMessageToDelete}
+            onLinksChanged={() => setRefresh(value => value + 1)}
+            loading={loading}
+          />
+          {pages > 1 && (
+            <nav
+              aria-label="Message pages"
+              className="mt-5 flex items-center justify-between gap-2 text-sm"
+            >
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setPage(page - 1)}
+                disabled={loading || page <= 1}
+              >
+                Previous
+              </Button>
+              <span aria-live="polite" className="text-neutral-600 dark:text-neutral-300">
+                Page {page} of {pages}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setPage(page + 1)}
+                disabled={loading || page >= pages}
+              >
+                Next
+              </Button>
+            </nav>
+          )}
+        </>
+      )}
 
-
-      {/* Delete confirmation modal */}
       <Modal
-        isOpen={deleteModalOpen}
-        onClose={() => setDeleteModalOpen(false)}
-        title="Delete Message"
+        isOpen={!!messageToDelete}
+        onClose={closeDialog}
+        title="Delete this message?"
         size="sm"
         footer={
           <>
-            <Button
-              variant="outline"
-              onClick={() => setDeleteModalOpen(false)}
-            >
+            <Button variant="outline" disabled={deleting} onClick={closeDialog}>
               Cancel
             </Button>
-            <Button
-              variant="danger"
-              onClick={confirmDeleteMessage}
-            >
-              Delete
+            <Button variant="danger" isLoading={deleting} onClick={confirmDeleteMessage}>
+              Delete message
             </Button>
           </>
         }
       >
-        <p className="text-neutral-600 dark:text-neutral-300">
-          Are you sure you want to delete this message? This will also delete all associated reactions and cannot be undone.
+        {messageToDelete?.content && (
+          <p className="mb-3 line-clamp-2 break-words font-medium">“{messageToDelete.content}”</p>
+        )}
+        <p className="text-sm text-neutral-600 dark:text-neutral-300">
+          This permanently deletes the message and all its reactions.
         </p>
       </Modal>
     </DashboardLayout>
   );
-};
-
-export default Dashboard;
+}

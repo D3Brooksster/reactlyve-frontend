@@ -1,659 +1,308 @@
-import { FFmpeg, FileData } from '@ffmpeg/ffmpeg'; // Added
-import { fetchFile, toBlobURL } from '@ffmpeg/util'; // Added
-import React, { useState, useEffect, useRef } from 'react';
-import { ChevronDownIcon, ChevronUpIcon, StopIcon } from '@heroicons/react/24/solid';
+import { FFmpeg, type FileData } from '@ffmpeg/ffmpeg';
+import { fetchFile, toBlobURL } from '@ffmpeg/util';
+import { useState, useEffect, useRef } from 'react';
+import { Eye, EyeOff, LoaderCircle } from 'lucide-react';
 import useWebcam from '../../hooks/useWebcam';
 import useMediaRecorder from '../../hooks/useMediaRecorder';
 import Button from '../common/Button';
+import PermissionRequest from './PermissionRequest';
 import { supportsMediaRecording } from '../../utils/validators';
-import { classNames } from '../../utils/classNames';
 
 interface WebcamRecorderProps {
   onRecordingComplete: (blob: Blob) => void;
   onCancel?: () => void;
   maxDuration?: number;
   countdownDuration?: number;
-  className?: string;
-  autoStart?: boolean;
-  onPermissionDenied?: (error: string) => void;
   onCountdownComplete?: () => void;
-  isReplyMode?: boolean;
-  hidePreviewAfterCountdown?: boolean;
   triggerCountdownSignal?: boolean;
-  onStatusUpdate?: (message: string | null) => void;
-  onWebcamError?: (message: string | null) => void;
-  isUploading?: boolean;
-  hideUploadSpinner?: boolean; // Added new prop
-  onRecordingStatusChange?: (isRecording: boolean) => void; // New prop
+  onRecordingStatusChange?: (isRecording: boolean) => void;
+  onReadyChange?: (isReady: boolean) => void;
 }
 
-// Add FFmpeg core path constant (if not already globally available, define it here)
-const FFMPEG_CORE_BASE_URL = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm'; // Or your self-hosted path
-const COMPRESSION_THRESHOLD_BYTES = 10 * 1024 * 1024; // 10MB
+const FFMPEG_CORE_BASE_URL = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm';
+const COMPRESSION_THRESHOLD_BYTES = 10 * 1024 * 1024;
 
-const WebcamRecorder: React.FC<WebcamRecorderProps> = ({
+const WebcamRecorder = ({
   onRecordingComplete,
   onCancel,
   maxDuration = 15000,
   countdownDuration = 5,
-  className,
-  autoStart = false,
-  onPermissionDenied,
   onCountdownComplete,
-  isReplyMode = false,
-  hidePreviewAfterCountdown = true,
   triggerCountdownSignal,
-  onStatusUpdate,
-  onWebcamError,
-  isUploading = false,
-  hideUploadSpinner = false, // Destructured new prop
-  onRecordingStatusChange, // Destructure
-}) => {
-  const ffmpegRef = useRef(new FFmpeg()); // Added
-  const stopWebcamRef = useRef<() => void>();
+  onRecordingStatusChange,
+  onReadyChange,
+}: WebcamRecorderProps) => {
+  const [ffmpeg] = useState(() => new FFmpeg());
   const containerRef = useRef<HTMLDivElement>(null);
-  const [isCompressing, setIsCompressing] = useState<boolean>(false); // Added
-  const [compressionProgress, setCompressionProgress] = useState<number>(0); // Added
-  const [showCountdown, setShowCountdown] = useState(false);
-  const [isRecording, setIsRecording] = useState(false);
-  const [isBrowserSupported, setIsBrowserSupported] = useState(true);
-  const [permissionError, setPermissionError] = useState<string | undefined>();
+  const [isCompressing, setIsCompressing] = useState(false);
+  const [compressionProgress, setCompressionProgress] = useState(0);
+  const [countdown, setCountdown] = useState(countdownDuration);
   const [webcamInitialized, setWebcamInitialized] = useState(false);
   const [recordingCompleted, setRecordingCompleted] = useState(false);
-  const [retryMessage, setRetryMessage] = useState('');
-  const [countdownValue, setCountdownValue] = useState(countdownDuration);
-  const [recordingCountdown, setRecordingCountdown] = useState<number | null>(null);
-  const [showPreview, setShowPreview] = useState(true);
-  const [previewManuallyToggled, setPreviewManuallyToggled] = useState(false);
-  const [countdownHasOccurred, setCountdownHasOccurred] = useState(false);
-
-  const MAX_RETRY_ATTEMPTS = 3;
-  const RETRY_DELAY = 2000;
+  const [showPreview, setShowPreview] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const supported = supportsMediaRecording();
 
   const {
     stream,
     videoRef,
     startWebcam,
     stopWebcam,
-    error: webcamHookError,
+    error: webcamError,
   } = useWebcam({ facingMode: 'user', audio: true });
-
   const {
     status: recordingStatus,
     recordedBlob,
     startRecording,
-    stopRecording,
-    clearRecording,
-    error: mediaRecorderError,
+    error: recordingError,
     duration: recorderDuration,
   } = useMediaRecorder({ stream, maxDuration });
+  const isRecording = recordingStatus === 'recording';
+  const showCountdown = webcamInitialized && triggerCountdownSignal && countdown > 0;
 
+  // Mount only after the recipient asks for a preview. Defer
+  // the request one tick to avoid a second prompt during Strict Mode replay.
   useEffect(() => {
-    if (mediaRecorderError) {
-      const errorMsg = `Recording error: ${mediaRecorderError.message}`;
-      setPermissionError(errorMsg);
-      onWebcamError?.(errorMsg);
-      if (isRecording) {
-        // Check if it was recording
-        onRecordingStatusChange?.(false);
-      }
-      setIsRecording(false);
-    }
-  }, [mediaRecorderError, onWebcamError, isRecording, onRecordingStatusChange]);
-
-  useEffect(() => {
-    setIsBrowserSupported(supportsMediaRecording());
-  }, []);
-
-  useEffect(() => {
-    const ffmpeg = ffmpegRef.current;
-    ffmpeg.on('log', logEntry => {
-      // console.log(`FFmpeg internal log (WebcamRecorder): ${logEntry.message}`);
-      if (
-        typeof logEntry.message === 'string' &&
-        logEntry.message.toLowerCase().includes('error')
-      ) {
-        console.error(`FFmpeg Error Log (WebcamRecorder): ${logEntry.message}`);
-      }
-    });
-
-    const loadFFmpeg = async () => {
-      if (!ffmpeg.loaded) {
-        try {
-          const coreURL = await toBlobURL(
-            `${FFMPEG_CORE_BASE_URL}/ffmpeg-core.js`,
-            'text/javascript'
-          );
-          const wasmURL = await toBlobURL(
-            `${FFMPEG_CORE_BASE_URL}/ffmpeg-core.wasm`,
-            'application/wasm'
-          );
-          // console.log('Loading FFmpeg core (WebcamRecorder)...');
-          await ffmpeg.load({ coreURL, wasmURL });
-          // console.log('FFmpeg core loaded (WebcamRecorder).');
-        } catch (err) {
-          console.error('Failed to load FFmpeg core (WebcamRecorder):', err);
-          onWebcamError?.('Failed to load video compression components.');
-        }
-      }
-    };
-    if (webcamInitialized) {
-      loadFFmpeg();
-    }
-
-    return () => {
-      if (ffmpeg.loaded) {
-        // console.log('Terminating FFmpeg on WebcamRecorder unmount');
-        ffmpeg.terminate();
-      }
-    };
-  }, [webcamInitialized, onWebcamError]);
-
-  useEffect(() => {
-    if (!isBrowserSupported || webcamInitialized) return;
-
-    const tryInitializeWebcam = async (attempt: number) => {
-      const statusMsg = `Requesting webcam access... (Attempt ${
-        attempt + 1
-      } of ${MAX_RETRY_ATTEMPTS})`;
-      setRetryMessage(statusMsg);
-      onStatusUpdate?.(statusMsg);
+    if (!supported) return;
+    let active = true;
+    const timer = window.setTimeout(async () => {
       try {
         await startWebcam();
-        setWebcamInitialized(true);
-        setRetryMessage('');
-        onStatusUpdate?.(null);
-      } catch (err) {
-        if (attempt + 1 < MAX_RETRY_ATTEMPTS) {
-          setTimeout(() => tryInitializeWebcam(attempt + 1), RETRY_DELAY);
-        } else {
-          const errorMsg = 'Unable to access camera/microphone. Please check permissions.';
-          setPermissionError(errorMsg);
-          onWebcamError?.(errorMsg);
-          onPermissionDenied?.(errorMsg);
-        }
+        if (active) setWebcamInitialized(true);
+      } catch {
+        // useWebcam exposes the permission failure for an explicit retry.
       }
-    };
-
-    tryInitializeWebcam(0);
-
+    }, 0);
     return () => {
-      stopWebcam();
-      stopRecording();
+      active = false;
+      window.clearTimeout(timer);
     };
-  }, [
-    isBrowserSupported,
-    webcamInitialized,
-    autoStart,
-    onStatusUpdate,
-    onWebcamError,
-    onPermissionDenied,
-  ]);
+  }, [supported, startWebcam, attempt]);
 
   useEffect(() => {
-    if (webcamHookError) {
-      const errorMsg = `Webcam error: ${webcamHookError.message}`;
-      setPermissionError(errorMsg);
-      onWebcamError?.(errorMsg);
-      setWebcamInitialized(false);
-      setShowCountdown(false);
-    }
-  }, [webcamHookError, onWebcamError]);
+    if (!stream || !videoRef.current) return;
+    if (videoRef.current.srcObject !== stream) videoRef.current.srcObject = stream;
+  }, [stream, showPreview, videoRef, isRecording]);
 
   useEffect(() => {
-    if (webcamInitialized) {
-      if (stream) {
-        if (autoStart && !countdownHasOccurred) {
-          setShowCountdown(true);
-        }
-      } else if (!webcamHookError && !isRecording && !recordingCompleted) {
-        const errorMsg = 'Webcam stream not available after initialization attempt.';
-        setPermissionError(errorMsg);
-        onWebcamError?.(errorMsg);
-        setShowCountdown(false);
-        onPermissionDenied?.(errorMsg);
-      }
-    }
-  }, [
-    stream,
-    webcamInitialized,
-    autoStart,
-    onPermissionDenied,
-    webcamHookError,
-    countdownHasOccurred,
-    isRecording,
-    recordingCompleted,
-  ]);
+    onReadyChange?.(webcamInitialized && !!stream);
+  }, [webcamInitialized, stream, onReadyChange]);
 
   useEffect(() => {
-    if (showPreview && stream && videoRef.current && webcamInitialized) {
-      videoRef.current.srcObject = stream;
-    } else if (!stream && videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-  }, [showPreview, stream, webcamInitialized, videoRef, triggerCountdownSignal]);
-
-  useEffect(() => {
-    return () => {
-      if (videoRef.current?.srcObject) {
-        (videoRef.current.srcObject as MediaStream).getTracks().forEach(track => track.stop());
-        videoRef.current.srcObject = null;
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    const processAndCompleteRecording = async (blob: Blob) => {
-      let blobToUpload = blob;
-      let processingError: Error | null = null;
-
-      // Outer try/finally to ensure webcam is stopped once processing is attempted.
-      try {
-        if (blob.size > COMPRESSION_THRESHOLD_BYTES && ffmpegRef.current.loaded) {
-          setIsCompressing(true);
-          onStatusUpdate?.('Compressing video...');
-
-          try {
-            ffmpegRef.current.on('progress', ({ progress }) => {
-              setCompressionProgress(progress < 0 ? 0 : progress > 1 ? 1 : progress);
-            });
-
-            const inputFileName = 'input.webm';
-            const outputFileName = 'output_compressed.mp4';
-
-            await ffmpegRef.current.writeFile(inputFileName, await fetchFile(blob));
-
-            const connection = (navigator as any).connection;
-            const crfValue =
-              connection && connection.downlink && connection.downlink < 1 ? '30' : '25';
-
-            const ffmpegCommand = [
-              '-i',
-              inputFileName,
-              '-vf',
-              "scale='if(gt(iw,ih),1280,-2)':'if(gt(iw,ih),-2,1280)'",
-              '-c:v',
-              'libx264',
-              '-crf',
-              crfValue,
-              '-preset',
-              'ultrafast',
-              '-movflags',
-              '+faststart',
-              '-loglevel',
-              'error',
-              outputFileName,
-            ];
-            await ffmpegRef.current.exec(ffmpegCommand);
-
-            const data: FileData = await ffmpegRef.current.readFile(outputFileName);
-            if (data instanceof Uint8Array && data.length > 0) {
-              blobToUpload = new Blob([data.buffer], { type: 'video/mp4' });
-            } else {
-              console.error(
-                'FFmpeg (WebcamRecorder): Compression resulted in a zero-byte or non-Uint8Array file. Using original.'
-              );
-              onWebcamError?.('Compression failed. Uploading original.');
-              blobToUpload = blob; // Ensure original blob is used
-            }
-            await ffmpegRef.current.deleteFile(inputFileName);
-            await ffmpegRef.current.deleteFile(outputFileName);
-          } catch (error) {
-            console.error('Error during video compression (WebcamRecorder):', error);
-            onWebcamError?.('Error during compression. Uploading original.');
-            processingError = error as Error; // Store error, will upload original
-            blobToUpload = blob; // Fallback to original blob
-          } finally {
-            setIsCompressing(false);
-            setCompressionProgress(0);
-            onStatusUpdate?.(null);
-          }
-        } else {
-          if (blob.size > COMPRESSION_THRESHOLD_BYTES && !ffmpegRef.current.loaded) {
-            onWebcamError?.('Compression components not ready. Uploading original.');
-          }
-          // console.log('[WebcamRecorder] Skipping compression.'); // Optional log
-        }
-      } catch (error) {
-        // Catch any unexpected errors during the decision/setup for compression
-        console.error('[WebcamRecorder] Error in processing logic:', error);
-        processingError = error as Error;
-        blobToUpload = blob; // Ensure blobToUpload is the original blob
-      } finally {
-        stopWebcam(); // Ensure webcam is stopped regardless of processing success/failure.
-      }
-
-      // Now that webcam is stopped, call the completion callback.
-      // This happens outside the try/finally for stopping the webcam.
-      if (processingError) {
-        // If there was a processing error, onRecordingComplete still needs to be called
-        // so the application flow can continue (e.g. upload original, show error message)
-      }
-      onRecordingComplete(blobToUpload);
-    };
-
-    if (recordingStatus === 'stopped' && recordedBlob && !recordingCompleted) {
-      setRecordingCompleted(true);
-      setIsRecording(false); // This state indicates UI should hide recording elements
-      onRecordingStatusChange?.(false);
-
-      // Stop webcam right away so the camera light turns off while we process
-      stopWebcam();
-
-      const runProcessing = async () => {
-        await processAndCompleteRecording(recordedBlob);
-        // Any other state updates that depend on processing being fully done
-      };
-      runProcessing();
-    }
-  }, [
-    recordingStatus,
-    recordedBlob,
-    recordingCompleted,
-    onRecordingComplete,
-    stopWebcam,
-    onWebcamError,
-    onStatusUpdate,
-  ]);
-
-  // Add this new useEffect for failsafe cleanup:
-  useEffect(() => {
-    stopWebcamRef.current = stopWebcam;
-  }, [stopWebcam]);
-
-  useEffect(() => {
-    return () => {
-      if (stopWebcamRef.current) {
-        stopWebcamRef.current();
-      }
-    };
-  }, []); // Empty dependency array means this effect runs only on mount and cleans up only on unmount.
-
-  useEffect(() => {
-    let interval: NodeJS.Timeout;
-    if (showCountdown && countdownValue > 0) {
-      interval = setInterval(() => {
-        setCountdownValue(prev => {
-          if (prev <= 1) {
-            clearInterval(interval);
-            setShowCountdown(false);
-            if (webcamInitialized && stream) {
-              startRecording();
-              setIsRecording(true);
-              onRecordingStatusChange?.(true); // <<< ADD THIS
-              setRecordingCountdown(maxDuration / 1000);
-              setCountdownHasOccurred(true);
-              onCountdownComplete?.();
-            } else {
-              const err = 'Camera stream not available after countdown.';
-              if (isRecording) {
-                // Check if it was recording
-                onRecordingStatusChange?.(false);
-              }
-              setPermissionError(err);
-              onWebcamError?.(err);
-              onPermissionDenied?.(err);
-            }
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-    }
-
-    return () => clearInterval(interval);
-  }, [
-    showCountdown,
-    countdownValue,
-    stream,
-    isRecording,
-    onRecordingStatusChange,
-    onCountdownComplete,
-    maxDuration,
-    onPermissionDenied,
-    onWebcamError,
-    webcamInitialized,
-  ]);
-
-  useEffect(() => {
-    if ((isRecording || !showCountdown) && hidePreviewAfterCountdown && !previewManuallyToggled) {
-      setShowPreview(false);
-    }
-  }, [isRecording, showCountdown, hidePreviewAfterCountdown, previewManuallyToggled]);
-
-  // Ensure the countdown preview is vertically centered when shown
-  useEffect(() => {
-    if (showCountdown && containerRef.current) {
-      containerRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
+    if (showCountdown) containerRef.current?.scrollIntoView({ block: 'center' });
   }, [showCountdown]);
 
   useEffect(() => {
-    if (showCountdown) setCountdownValue(countdownDuration);
-  }, [showCountdown, countdownDuration]);
-
-  useEffect(() => {
-    if (!isRecording || recordingCountdown === null) return;
-
-    const interval = setInterval(() => {
-      setRecordingCountdown(prev => {
-        if (prev && prev > 1) return prev - 1;
-        clearInterval(interval);
-        return 0;
-      });
+    if (!showCountdown || !stream) return;
+    const timer = window.setTimeout(() => {
+      setCountdown(countdown - 1);
+      if (countdown === 1) startRecording();
     }, 1000);
-
-    return () => clearInterval(interval);
-  }, [isRecording, recordingCountdown]);
-
-  useEffect(() => {
-    if ((showCountdown || (isRecording && showPreview)) && stream && videoRef.current) {
-      videoRef.current.srcObject = stream;
-    }
-  }, [showCountdown, isRecording, showPreview, stream]);
+    return () => window.clearTimeout(timer);
+  }, [showCountdown, countdown, stream, startRecording]);
 
   useEffect(() => {
-    if (
-      triggerCountdownSignal &&
-      !isRecording &&
-      !recordingCompleted &&
-      webcamInitialized &&
-      stream
-    ) {
-      setShowCountdown(true);
-    }
-  }, [triggerCountdownSignal, webcamInitialized, stream, isRecording, recordingCompleted]);
+    onRecordingStatusChange?.(isRecording);
+  }, [isRecording, onRecordingStatusChange]);
 
   useEffect(() => {
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (isRecording || isUploading || isCompressing) {
-        // Added isCompressing
-        event.preventDefault();
-        event.returnValue = 'Your video is still being processed. Are you sure you want to leave?';
+    if (isRecording) onCountdownComplete?.();
+  }, [isRecording, onCountdownComplete]);
+
+  useEffect(() => {
+    if (recordingError && stream) stopWebcam();
+  }, [recordingError, stream, stopWebcam]);
+
+  useEffect(() => {
+    if (!webcamInitialized) return;
+    let active = true;
+    const load = async () => {
+      try {
+        const coreURL = await toBlobURL(
+          `${FFMPEG_CORE_BASE_URL}/ffmpeg-core.js`,
+          'text/javascript'
+        );
+        const wasmURL = await toBlobURL(
+          `${FFMPEG_CORE_BASE_URL}/ffmpeg-core.wasm`,
+          'application/wasm'
+        );
+        if (active) await ffmpeg.load({ coreURL, wasmURL });
+      } catch (error) {
+        // Compression is optional. The original video can still be sent.
+        console.warn('Video compression is unavailable', error);
       }
     };
-
-    if (isRecording || isUploading || isCompressing) {
-      // Added isCompressing
-      window.addEventListener('beforeunload', handleBeforeUnload);
-    } else {
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-    }
-
+    void load();
     return () => {
-      window.removeEventListener('beforeunload', handleBeforeUnload);
+      active = false;
+      ffmpeg.terminate();
     };
-  }, [isRecording, isUploading, isCompressing]); // Added isCompressing
+  }, [ffmpeg, webcamInitialized]);
 
-  const handleRetryWebcam = () => {
-    setWebcamInitialized(false);
-    setPermissionError(undefined);
-    onWebcamError?.(null);
-    setRetryMessage('');
-    onStatusUpdate?.(null);
-  };
+  useEffect(() => {
+    if (recordingStatus !== 'stopped' || !recordedBlob || recordingCompleted) return;
+    setRecordingCompleted(true);
+    stopWebcam();
 
-  const handleCancel = async () => {
-    if (isRecording) {
-      // Check if it was recording before cancelling
-      onRecordingStatusChange?.(false); // <<< ADD THIS
-    }
-    if (isCompressing) {
-      const ffmpeg = ffmpegRef.current;
-      if (ffmpeg.loaded) {
-        await ffmpeg.terminate();
-        ffmpegRef.current = new FFmpeg();
+    const process = async (blob: Blob) => {
+      if (blob.size <= COMPRESSION_THRESHOLD_BYTES || !ffmpeg.loaded) return blob;
+
+      setIsCompressing(true);
+      try {
+        ffmpeg.on('progress', ({ progress }) =>
+          setCompressionProgress(Math.max(0, Math.min(1, progress)))
+        );
+        const inputFileName = 'input.webm';
+        const outputFileName = 'output_compressed.mp4';
+        await ffmpeg.writeFile(inputFileName, await fetchFile(blob));
+        const connection = (navigator as Navigator & { connection?: { downlink?: number } })
+          .connection;
+        const crfValue = connection?.downlink && connection.downlink < 1 ? '30' : '25';
+
+        const ffmpegCommand = [
+          '-i',
+          inputFileName,
+          '-vf',
+          "scale='if(gt(iw,ih),1280,-2)':'if(gt(iw,ih),-2,1280)'",
+          '-c:v',
+          'libx264',
+          '-crf',
+          crfValue,
+          '-preset',
+          'ultrafast',
+          '-movflags',
+          '+faststart',
+          '-loglevel',
+          'error',
+          outputFileName,
+        ];
+        await ffmpeg.exec(ffmpegCommand);
+        const data: FileData = await ffmpeg.readFile(outputFileName);
+        await ffmpeg.deleteFile(inputFileName);
+        await ffmpeg.deleteFile(outputFileName);
+        if (data instanceof Uint8Array && data.length > 0) {
+          return new Blob([data.buffer], { type: 'video/mp4' });
+        }
+      } catch (error) {
+        console.warn('Compression failed. Using the original recording.', error);
+      } finally {
+        setIsCompressing(false);
       }
-      setIsCompressing(false);
-      setCompressionProgress(0);
-    }
-    stopRecording();
-    clearRecording();
-    setShowCountdown(false);
-    setIsRecording(false);
-    setRecordingCompleted(false);
-    onCancel?.();
-  };
+      return blob;
+    };
 
-  if (!isBrowserSupported) {
+    void process(recordedBlob).then(onRecordingComplete);
+  }, [ffmpeg, recordingStatus, recordedBlob, recordingCompleted, onRecordingComplete, stopWebcam]);
+
+  if (!supported || recordingError) {
     return (
-      <div className="text-center text-red-600">
+      <div
+        role="alert"
+        className="mt-4 rounded-xl bg-red-50 p-4 text-sm text-red-700 dark:bg-red-950 dark:text-red-300"
+      >
         <p>
-          Your browser does not support webcam recording. Please try on another device or browser.
+          {!supported
+            ? 'This browser can’t record video. Open the link in another browser or on another device.'
+            : 'Recording failed. This reaction can’t be recorded again. Please contact the sender.'}
         </p>
-        <button onClick={() => onCancel?.()} className="btn btn-outline mt-2">
-          Go Back
-        </button>
+        {onCancel && (
+          <Button className="mt-3" variant="outline" onClick={onCancel}>
+            Go back
+          </Button>
+        )}
       </div>
     );
   }
 
-  if (permissionError) {
+  if (webcamError) {
     return (
-      <div className="text-center text-red-600">
-        <p>{permissionError}</p>
-        <div className="mt-4 space-x-2">
-          <button onClick={handleRetryWebcam} className="btn btn-primary">
-            Retry
-          </button>
-          <button onClick={handleCancel} className="btn btn-outline">
-            Cancel
-          </button>
-        </div>
+      <div className="mt-4">
+        <PermissionRequest onRetry={() => setAttempt(value => value + 1)} onCancel={onCancel} />
       </div>
     );
   }
+
+  const remaining = Math.max(0, Math.ceil((maxDuration - recorderDuration) / 1000));
+  const progress = Math.round(compressionProgress * 100);
 
   return (
-    <>
-      {' '}
-      {/* Use a fragment if adding the overlay as a sibling to the main div */}
-      <div
-        ref={containerRef}
-        className={classNames(
-          'relative flex flex-col items-center justify-center text-center',
-          className || ''
-        )}
-      >
-        {!(showCountdown || isRecording || recordingCompleted || isCompressing) && !isReplyMode && (
-          <h2 className="mb-1 text-lg font-semibold text-neutral-900 dark:text-neutral-100">Record Your Lyve Reaction</h2>
-        )}
-
-        {((showCountdown && !previewManuallyToggled) || showPreview) && (
-          <div className="aspect-video relative mb-3 mt-1 w-full max-w-md">
-            <video
-              ref={videoRef}
-              autoPlay
-              muted
-              playsInline
-              className="h-full w-full rounded object-cover shadow-md"
-            />
-
-            {showCountdown && (
-              <div className="absolute inset-0 flex items-center justify-center">
-                <div className="text-6xl font-bold text-white drop-shadow-md">{countdownValue}</div>
-              </div>
-            )}
-
-            {isRecording && !isCompressing && !isUploading && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/30 text-red-500">
-                <svg
-                  className="mb-2 h-8 w-8 text-red-500 opacity-75"
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                >
-                  <circle cx="12" cy="12" r="10" />
-                </svg>
-                {/* Recording Timer Text */}
-                <p className="text-lg font-semibold">
-                  {`${Math.round(recorderDuration / 1000)}s of ${maxDuration / 1000}s`}
-                </p>
-              </div>
-            )}
-          </div>
-        )}
-
-        {recordingCompleted && !isCompressing && !isUploading && (
-          <p className="mt-2 text-green-600">Recording complete!</p>
-        )}
-
-        {isRecording && !isReplyMode && (
-          <Button
-            variant="outline"
-            leftIcon={
-              showPreview ? (
-                <ChevronUpIcon className="h-5 w-5" />
-              ) : (
-                <ChevronDownIcon className="h-5 w-5" />
-              )
-            }
-            onClick={() => {
-              setShowPreview(prev => !prev);
-              setPreviewManuallyToggled(true);
-            }}
-            className="mt-1"
-          >
-            {showPreview ? 'Hide Preview' : 'Show Preview'}
-          </Button>
-        )}
-
-        {isRecording && isReplyMode && (
-          <Button
-            variant="danger"
-            leftIcon={<StopIcon className="h-5 w-5" />}
-            onClick={() => stopRecording()}
-            className="mt-2"
-          >
-            Stop Recording
-          </Button>
-        )}
-
-        {isUploading && !hideUploadSpinner && !isCompressing && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50">
-            <div className="h-12 w-12 animate-spin rounded-full border-4 border-white border-t-transparent"></div>
-          </div>
-        )}
-      </div>
-      {/* NEW Full-Screen Compression Overlay */}
-      {isCompressing && (
-        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/70">
-          <div className="mb-4 h-16 w-16 animate-spin rounded-full border-8 border-neutral-300 border-t-primary-600"></div>
-          <p className="text-xl font-semibold text-white">Compressing Video...</p>
-          <p className="text-md mb-2 text-neutral-200">Please wait a moment.</p>
-          <div className="h-2.5 w-3/4 max-w-xs rounded-full bg-neutral-600 sm:max-w-sm md:max-w-md">
+    <div ref={containerRef} className="text-center">
+      {(!isRecording || showPreview) && !recordingCompleted && (
+        <div className="relative mx-auto mt-4 aspect-video w-full max-w-md overflow-hidden rounded-2xl bg-neutral-900">
+          <video
+            ref={videoRef}
+            autoPlay
+            muted
+            playsInline
+            aria-label="Camera preview"
+            className="h-full w-full object-cover"
+          />
+          {!webcamInitialized ? (
             <div
-              className="h-2.5 rounded-full bg-primary-500 transition-all duration-150"
-              style={{
-                width: `${Math.max(0, Math.min(100, Math.round(compressionProgress * 100)))}%`,
-              }}
-            ></div>
-          </div>
-          <p className="mt-2 text-sm text-neutral-100">
-            {Math.max(0, Math.min(100, Math.round(compressionProgress * 100)))}%
-          </p>
+              role="status"
+              className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 text-sm text-white"
+            >
+              <LoaderCircle className="size-6 animate-spin" aria-hidden="true" />
+              Allow camera and microphone access in your browser.
+            </div>
+          ) : showCountdown ? (
+            <div
+              role="status"
+              aria-atomic="true"
+              className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/45 text-white"
+            >
+              <span className="text-sm font-semibold">Recording starts in</span>
+              <span className="text-6xl font-bold tabular-nums">{countdown}</span>
+            </div>
+          ) : (
+            !isRecording && (
+              <span
+                role="status"
+                className="absolute bottom-3 left-3 rounded-full bg-black/70 px-3 py-1 text-xs font-medium text-white"
+              >
+                Preview only
+              </span>
+            )
+          )}
         </div>
       )}
-    </>
+
+      {isRecording && (
+        <div className="mx-auto flex max-w-md flex-wrap items-center justify-center gap-2 rounded-2xl border border-neutral-200 bg-white p-2 shadow-sm dark:border-neutral-700 dark:bg-neutral-850">
+          <span className="flex items-center gap-2 px-2 text-sm font-semibold text-neutral-900 dark:text-white">
+            <span className="size-2.5 rounded-full bg-red-600" aria-hidden="true" />
+            <span role="status">Recording</span>
+            <span role="timer" className="tabular-nums">
+              {remaining}s left
+            </span>
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            leftIcon={showPreview ? <EyeOff size={16} /> : <Eye size={16} />}
+            onClick={() => setShowPreview(value => !value)}
+          >
+            {showPreview ? 'Hide preview' : 'Show preview'}
+          </Button>
+        </div>
+      )}
+
+      {isCompressing && (
+        <div
+          role="status"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-neutral-950/85 px-5 text-center text-white"
+        >
+          <p className="text-xl font-bold">Preparing your video…</p>
+          <progress
+            aria-label="Video compression"
+            value={progress}
+            max={100}
+            className="my-3 h-2 w-3/4 max-w-xs rounded-full accent-primary-500"
+          />
+          <p className="text-sm tabular-nums">{progress}%</p>
+        </div>
+      )}
+    </div>
   );
 };
 

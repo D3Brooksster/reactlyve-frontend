@@ -4,9 +4,9 @@ import MainLayout from '../layouts/MainLayout';
 const PrivacyPolicyPage: React.FC = () => {
   return (
     <MainLayout>
-      <div className="mx-auto max-w-4xl px-4 py-8 text-neutral-700 dark:text-neutral-300">
-        <h1 className="text-3xl font-bold mb-4 text-neutral-900 dark:text-neutral-100">PRIVACY POLICY</h1>
-        <p className="text-sm text-gray-600 mb-6 dark:text-gray-400">Last updated June 12, 2025</p>
+      <div className="policy">
+        <h1>Privacy Policy</h1>
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">Last updated 24 December 2026</p>
         <p className="mb-2">
           This Privacy Notice for Reactlyve ('<strong>we</strong>', '<strong>us</strong>', or '<strong>our</strong>') describes how and why we might access, collect, store, use, and/or share ('<strong>process</strong>') your personal information when you use our services ('<strong>Services</strong>'), including when you:
         </p>
@@ -17,24 +17,21 @@ const PrivacyPolicyPage: React.FC = () => {
           Engage with us in other related ways, including any sales, marketing, or events.
         </p>
 
-        <p className="mb-2">
-          Reactlyve is a web-based messaging platform that allows users to send personalized video or text messages and capture the real-time webcam reactions of recipients. Designed for authenticity and human connection, the service bridges the gap between communication and emotion by enabling users to see how their message was received. Whether for personal use, education, feedback, or entertainment, Reactlyve provides a simple, browser-based experience requiring no software installation.
+        <p>
+          Reactlyve lets senders share a message, photo or video using a reusable link or a
+          separate one-time link for each recipient. A sender can also require a passcode.
         </p>
-        <p className="mb-2">Users can:</p>
-        <p className="mb-2">Record or write a message to a recipient.</p>
-        <p className="mb-2">Share a private link prompting the recipient to view the message.</p>
-        <p className="mb-2">Automatically capture the recipient’s reaction via their webcam (with consent).</p>
-        <p className="mb-2">View and optionally download or share the captured reaction.</p>
-        <p className="mb-2">
-          Reactlyve focuses on privacy, consent, and user control, giving both senders and recipients transparency over how content and webcam recordings are handled.
+        <p>
+          If you receive a message, you can check your camera preview and leave without recording.
+          To see the surprise, you must agree to record and automatically send your first reaction.
+          When you select Start Reaction, a five-second countdown begins. Recording starts as the
+          message appears.
         </p>
-        <p className="mb-2">Typical Use Cases Include:</p>
-        <p className="mb-2">Sending surprise announcements (e.g. birthday wishes, proposals).</p>
-        <p className="mb-2">Gathering feedback from students, users, or teams.</p>
-        <p className="mb-2">Creating interactive content for creators, influencers, and educators.</p>
-        <p className="mb-2">Sharing emotionally meaningful messages with friends and family.</p>
-        <p className="mb-2">
-          Reactlyve redefines asynchronous communication by adding the emotional layer that text alone often misses.
+        <p>
+          Your video and audio upload automatically when recording ends. You can replay the
+          recording while the page is open. If the upload fails, you can retry with the same
+          recording. You can’t re-record or delete it from the recipient page. The sender can view
+          and download your reaction from their dashboard.
         </p>
         <p className="mb-2">Questions or concerns?</p>
         <p className="mb-2">
@@ -47,7 +44,7 @@ const PrivacyPolicyPage: React.FC = () => {
         </p>
         <p className="mb-2"><strong>What personal information do we process?</strong> When you visit, use, or navigate our Services, we may process personal information depending on how you interact with us and the Services, the choices you make, and the products and features you use. Learn more about personal information you disclose to us.</p>
         <p className="mb-2"><strong>Do we process any sensitive personal information?</strong> Some of the information may be considered 'special' or 'sensitive' in certain jurisdictions, for example your racial or ethnic origins, sexual orientation, and religious beliefs. We do not process sensitive personal information. Learn more.</p>
-        <p className="mb-2"><strong>Do we collect any information from third parties?</strong> We do not collect any information from third parties. Learn more.</p>
+        <p><strong>Do we collect any information from third parties?</strong> When you sign in with Google, we receive profile information. See <a href="#social-logins">how sign-in works</a>.</p>
         <p className="mb-2"><strong>How do we process your information?</strong> We process your information to provide, improve, and administer our Services, communicate with you, for security and fraud prevention, and to comply with law. We may also process your information for other purposes with your consent. Learn more about how we process your information.</p>
         <p className="mb-2"><strong>In what situations and with which parties do we share personal information?</strong> We may share information in specific situations and with specific third parties. Learn more about when and with whom we share your personal information.</p>
         <p className="mb-2"><strong>How do we keep your information safe?</strong> We have adequate organizational and technical processes and procedures in place to protect your personal information. Learn more about how we keep your information safe.</p>
@@ -83,15 +80,16 @@ const PrivacyPolicyPage: React.FC = () => {
         </p>
         <p className="mb-1">- Name and email address</p>
         <p className="mb-1">- Account activity (e.g. messages sent)</p>
-        <p className="mb-1">- Webcam recordings of recipients' reactions, which are only accessible by the sender</p>
-        <p className="mb-2">We do not collect personal information through third-party cookies for advertising or profiling purposes. Only an essential cookie is used, as described in our Cookie Policy.</p>
+        <p className="mb-1">- Messages, attachments and replies you provide</p>
+        <p className="mb-1">- The name you enter when reacting, and your video and audio recording</p>
+        <p>See <a href="#cookies-and-tracking">how we use cookies and browser storage</a> for information about sign-in and reaction sessions.</p>
         <h3 className="text-xl font-semibold mt-4 mb-2">Video Data Classification</h3>
         <p className="mb-2">Webcam reaction recordings are treated as personal data because they may contain identifiable images of users. We use automated moderation services, including AWS Rekognition, solely to detect and filter content that may violate our Terms of Service. These scans are not used for biometric recognition, emotional profiling, or any analysis intended to identify or classify individuals beyond determining whether the content is appropriate.</p>
         <p className="mb-2">
-          <strong>Sensitive Information:</strong> We do not process special category data as defined under GDPR (e.g. racial or biometric data for the purpose of uniquely identifying a person). However, webcam recordings may contain personally identifiable visual information and are treated as personal data. These are not analysed, scanned, or used for biometric identification and are accessible only to the original sender.
+          <strong>Sensitive Information.</strong> We do not process special category data as defined under GDPR (e.g. racial or biometric data for the purpose of uniquely identifying a person). Webcam recordings may contain personally identifiable visual information and are treated as personal data. We do not use these recordings for biometric identification.
         </p>
         <p className="mb-2">
-          Social Media Login Data: We may provide you with the option to register with us using your existing social media account details, like your Facebook, X, or other social media account. If you choose to register in this way, we will collect certain profile information about you from the social media provider, as described in the section called 'HOW DO WE HANDLE YOUR SOCIAL LOGINS?' below.
+          <strong>Sign-in data.</strong> If you sign in with Google, we receive your Google account ID, name, email address and profile picture. See <a href="#social-logins">how sign-in works</a>.
         </p>
         <p className="mb-2">
           All personal information that you provide to us must be true, complete, and accurate, and you must notify us of any changes to such personal information.
@@ -133,29 +131,33 @@ const PrivacyPolicyPage: React.FC = () => {
           <strong>Service Providers:</strong> We use AWS Rekognition to automatically moderate images and videos you upload. Your content may be shared with Amazon Web Services solely for this moderation process.
         </p>
 
-        <h2 id="cookies-and-tracking" className="text-2xl font-semibold mt-6 mb-3">5. DO WE USE COOKIES AND OTHER TRACKING TECHNOLOGIES?</h2>
-        <p className="mb-2">
-          In short: We may use cookies and other tracking technologies to collect and store your information.
+        <h2 id="cookies-and-tracking">5. DO WE USE COOKIES AND OTHER TRACKING TECHNOLOGIES?</h2>
+        <p>
+          Reactlyve uses cookies to remember your theme, check Google sign-in requests and identify
+          your signed-in account. We use session storage in your browser tab to return you to the
+          page you requested after sign-in.
         </p>
-        <p className="mb-2">
-          We may use cookies and similar tracking technologies (like web beacons and pixels) to gather information when you interact with our Services. Some online tracking technologies help us maintain the security of our Services and your account, prevent crashes, fix bugs, save your preferences, and assist with basic site functions.
+        <p>
+          When you start a reaction, we use local storage for a session ID and a record of whether
+          you’ve started a reaction for that message and link. This helps us recognise retries and
+          limit each reaction to one take. The local storage entry has no set expiry and contains
+          no video or audio.
         </p>
-        <p className="mb-2">
-          We also permit third parties and service providers to use online tracking technologies on our Services for analytics and advertising, including to help manage and display advertisements, to tailor advertisements to your interests. The third parties and service providers use their technology to provide advertising about products and services tailored to your interests, which may appear either on our Services or on other websites.
+        <p>
+          We load Usercentrics to manage consent settings. Google handles sign-in. These services
+          may use their own cookies or browser storage.
         </p>
         <p className="mb-2">
           To the extent these online tracking technologies are deemed to be a 'sale'/'sharing' (which includes targeted advertising, as defined under the applicable laws) under applicable US state laws, you can opt out of these online tracking technologies by submitting a request as described below under section "DO UNITED STATES RESIDENTS HAVE SPECIFIC PRIVACY RIGHTS?"
         </p>
         <p className="mb-2">
-          Specific information about how we use such technologies and how you can refuse certain cookies is set out in our Cookie Notice: <a href="https://reactlyve.com/cookie-policy" className="text-blue-600 hover:underline">https://reactlyve.com/cookie-policy</a>.
+          Our <a href="/cookie-policy">Cookie Policy</a> explains how long browser data lasts and how to manage it.
         </p>
 
         <h2 id="social-logins" className="text-2xl font-semibold mt-6 mb-3">6. HOW DO WE HANDLE YOUR SOCIAL LOGINS?</h2>
-        <p className="mb-2">
-          In short: If you choose to register or log in to our Services using a social media account, we may have access to certain information about you.
-        </p>
-        <p className="mb-2">
-          Our Services offer you the ability to register and log in using your third-party social media account details (like your Facebook or X logins). Where you choose to do this, we will receive certain profile information about you from your social media provider. The profile information we receive may vary depending on the social media provider concerned, but will often include your name, email address, friends list, and profile picture, as well as other information you choose to make public on such a social media platform.
+        <p>
+          Google provides your account ID, name, email address and profile picture when you sign in.
+          We use these details to identify your account and display your profile.
         </p>
         <p className="mb-2">
           We will use the information we receive only for the purposes that are described in this Privacy Notice or that are otherwise made clear to you on the relevant Services. Please note that we do not control, and are not responsible for, other uses of your personal information by your third-party social media provider. We recommend that you review their privacy notice to understand how they collect, use, and share your personal information, and how you can set your privacy preferences on their sites and apps.
@@ -378,11 +380,11 @@ const PrivacyPolicyPage: React.FC = () => {
         <p className="mb-2">📘 Quick Summary – FAQs (Informative Only)<br />These FAQs summarise key points in plain English but do not replace or override the full Privacy Policy.</p>
         <h2 id="privacy-faqs" className="text-2xl font-semibold mt-6 mb-3">PRIVACY POLICY – FAQs</h2>
         <h3 className="text-xl font-semibold mt-4 mb-2">Q1: What personal data do you collect?</h3>
-        <p className="mb-2">We collect your name, email, and webcam recordings (when you send a message and the recipient reacts).</p>
+        <p>What we collect depends on how you use Reactlyve. It can include Google profile information, messages, attachments, replies, the name you enter and recordings of your reactions.</p>
         <h3 className="text-xl font-semibold mt-4 mb-2">Q2: Are webcam videos considered biometric data?</h3>
         <p className="mb-2">No. We do not analyse or scan them to identify anyone. However, the videos may show your face, so they are still treated as personal data.</p>
         <h3 className="text-xl font-semibold mt-4 mb-2">Q3: Who can see the webcam recordings?</h3>
-        <p className="mb-2">Only the person who sent the original message can view the reaction video.</p>
+        <p>You can replay your own recording while the original page is open. Your first take uploads automatically for the sender to watch or download. You can’t re-record or delete it on that page. See <a href="#review-update-delete-data">how to request access or deletion</a> for information about data requests.</p>
         <h3 className="text-xl font-semibold mt-4 mb-2">Q4: Do you sell or share personal data?</h3>
         <p className="mb-2">No. We do not sell, share, or monetise your personal data.</p>
         <h3 className="text-xl font-semibold mt-4 mb-2">Q5: How long do you keep my data?</h3>

@@ -1,246 +1,228 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { UserRound } from 'lucide-react';
+import { isAxiosError } from 'axios';
+import toast from 'react-hot-toast';
 import { profileApi } from '../services/api';
-import { User } from '../types/user';
+import type { User } from '../types/user';
 import { useAuth } from '../context/AuthContext';
-import { formatDate, formatDateTime } from '../utils/formatters'; // Import formatDateTime
+import { formatDate, formatDateTime } from '../utils/formatters';
 import Button from '../components/common/Button';
 import Modal from '../components/common/Modal';
-import toast from 'react-hot-toast';
 import LoadingSpinner from '../components/common/LoadingSpinner';
-import DashboardLayout from '../layouts/DashboardLayout'; // Import DashboardLayout
+import DashboardLayout from '../layouts/DashboardLayout';
 
-// Assuming a Card component might exist for layout, will add if available or use simple divs
-// import Card from '../components/common/Card'; 
+function Usage({ label, used, limit }: { label: string; used: number; limit: number | null }) {
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <dt className="font-semibold">{label}</dt>
+        <dd className="tabular-nums text-neutral-600 dark:text-neutral-300">
+          {used} / {limit ?? 'Unlimited'}
+        </dd>
+      </div>
+      {limit != null && limit > 0 && (
+        <div
+          aria-hidden
+          className="mt-2 h-2 overflow-hidden rounded-full bg-neutral-100 dark:bg-neutral-700"
+        >
+          <div
+            className="h-full rounded-full bg-primary-600 dark:bg-primary-400"
+            style={{ width: `${Math.min(100, (used / limit) * 100)}%` }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
 
-const ProfilePage: React.FC = () => {
-  const [profileData, setProfileData] = useState<User | null>(null);
+export default function ProfilePage() {
+  const [profile, setProfile] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const { user: authUser, logout } = useAuth();
-  const navigate = useNavigate(); // For redirection
-
-  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false); // To show loading state on confirm button
+  const [refresh, setRefresh] = useState(0);
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const [confirm, setConfirm] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
-    const fetchProfile = async () => {
-      try {
-        setIsLoading(true);
-        setError(null);
-        const response = await profileApi.getProfileMe();
-        setProfileData(response.data);
-      } catch (err) {
-        setError('Failed to fetch profile data. Please try again later.');
-        console.error('Fetch profile error:', err);
-      } finally {
-        setIsLoading(false);
-      }
+    let active = true;
+    setIsLoading(true);
+    profileApi
+      .getProfileMe()
+      .then(({ data }) => {
+        if (active) setProfile(data);
+      })
+      .catch(() => {
+        if (active) setProfile(null);
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
     };
+  }, [refresh]);
 
-    fetchProfile();
-  }, []);
-
-
-  if (isLoading) {
-    return (
-      <DashboardLayout>
-        <div className="flex justify-center items-center min-h-[calc(100vh-200px)]"> {/* Adjust min-height if needed */}
-          <LoadingSpinner size="lg" />
-        </div>
-      </DashboardLayout>
-    );
-  }
-
-  if (error) {
-    return (
-      <DashboardLayout>
-        <div className="text-center text-red-500 p-4"> {/* Added p-4 for some spacing */}
-          <p>{error}</p>
-        </div>
-      </DashboardLayout>
-    );
-  }
-
-  if (!profileData) {
-    return (
-      <DashboardLayout>
-        <div className="text-center p-4"> {/* Added p-4 for some spacing */}
-          <p>No profile data available.</p>
-        </div>
-      </DashboardLayout>
-    );
-  }
-
-  // Fallback to authUser if profileData is incomplete for some fields, though API should be source of truth
-  const name = profileData.name || authUser?.name;
-  const email = profileData.email || authUser?.email;
-  const picture = profileData.picture || authUser?.picture;
-
-  const handleDeleteButtonClick = () => {
-    if (profileData.role === 'guest') {
-      toast.error(
-        'You are not able to delete a guest account, please contact support@reactlyve.com to request account deletion'
-      );
-    } else {
-      setIsDeleteModalOpen(true);
-    }
-  };
-
-  const handleDeleteAccount = async () => {
-    if (profileData.role === 'guest') {
-      toast.error(
-        'You are not able to delete a guest account, please contact support@reactlyve.com to request account deletion'
-      );
-      return;
-    }
+  const deleteAccount = async () => {
+    if (!profile || profile.role === 'guest') return;
     setIsDeleting(true);
     try {
       await profileApi.deleteProfileMe();
-      toast.success('Account deleted successfully');
-      setIsDeleteModalOpen(false); // Close modal
-      logout(); // Clear auth context and session
-      navigate('/login'); // Redirect to login page
+      toast.success('Account deleted');
+      setConfirm(false);
+      logout();
+      navigate('/login');
     } catch (err) {
-      console.error('Delete account error:', err);
       toast.error(
-        (err as any)?.response?.data?.message || 'Failed to delete account. Please try again'
+        (isAxiosError(err) && err.response?.data?.message) ||
+          'Could not delete your account. Please try again.'
       );
-      // Optionally keep modal open, or close as done for success:
-      // setIsDeleteModalOpen(false); 
     } finally {
       setIsDeleting(false);
     }
   };
 
+  const picture = profile?.picture || user?.picture;
+  const guest = profile?.role === 'guest';
 
   return (
     <DashboardLayout>
-      <div className="space-y-6 text-neutral-700 dark:text-neutral-300"> {/* Main content div ensuring it's properly closed before DashboardLayout closes */}
-        <h1 className="text-3xl font-bold mb-6 text-neutral-900 dark:text-neutral-100">My Profile</h1>
-        
-      <div className="bg-white dark:bg-neutral-800 shadow rounded-lg p-6 text-neutral-700 dark:text-neutral-300"> {/* Added dark:bg-neutral-800 */}
-        <div className="flex items-center space-x-4 mb-6">
-          {picture && (
-            <img 
-              src={picture} 
-              alt="Profile" 
-              className="w-24 h-24 rounded-full object-cover" 
-            />
-          )}
-          <div>
-            <h2 className="text-2xl font-semibold">{name}</h2>
-            <p className="text-gray-600 dark:text-gray-300">{email}</p>
-          </div>
+      <h1 className="mb-6 text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">
+        Your profile
+      </h1>
+      {isLoading ? (
+        <div role="status" className="flex justify-center py-16">
+          <LoadingSpinner />
+          <span className="sr-only">Loading profile</span>
         </div>
-
-        <div className="space-y-3">
-          <div>
-            <span className="font-semibold">Role:</span>
-            <span className="ml-2 capitalize bg-blue-100 text-blue-800 text-xs font-medium px-2.5 py-0.5 rounded dark:bg-blue-900 dark:text-blue-300">
-              {profileData.role}
-            </span>
-          </div>
-          <div>
-            <span className="font-semibold">Last Login:</span>
-            <span className="ml-2">{profileData.lastLogin ? formatDateTime(profileData.lastLogin) : 'Not available'}</span>
-          </div>
-          <div>
-            <span className="font-semibold">User ID:</span>
-            <span className="ml-2">{profileData.id}</span>
-          </div>
+      ) : !profile ? (
+        <div role="alert" className="py-12 text-center">
+          <p className="mb-4 font-semibold">We couldn’t load your profile.</p>
+          <Button variant="outline" onClick={() => setRefresh(value => value + 1)}>
+            Try again
+          </Button>
         </div>
-      </div>
+      ) : (
+        <>
+          <div className="grid gap-5 md:grid-cols-2">
+            <section className="min-w-0 rounded-2xl border border-neutral-200 bg-white p-5 sm:p-7 dark:border-neutral-700 dark:bg-neutral-850">
+              <div className="mb-6 flex items-center gap-4">
+                {picture ? (
+                  <img
+                    src={picture}
+                    alt=""
+                    className="size-16 shrink-0 rounded-full object-cover"
+                  />
+                ) : (
+                  <span className="grid size-16 shrink-0 place-items-center rounded-full bg-primary-50 text-primary-600 dark:bg-primary-900/30 dark:text-primary-300">
+                    <UserRound size={28} aria-hidden />
+                  </span>
+                )}
+                <div className="min-w-0 break-words">
+                  <h2 className="text-xl font-bold tracking-tight">{profile.name || user?.name}</h2>
+                  <p className="text-sm text-neutral-600 dark:text-neutral-300">
+                    {profile.email || user?.email}
+                  </p>
+                </div>
+              </div>
+              <dl className="space-y-4 text-sm">
+                {[
+                  ['Role', profile.role],
+                  [
+                    'Last sign-in',
+                    profile.lastLogin ? formatDateTime(profile.lastLogin) : 'Unavailable',
+                  ],
+                  ['User ID', profile.id],
+                ].map(([label, value]) => (
+                  <div key={label} className="grid grid-cols-[5.5rem_1fr] gap-3">
+                    <dt className="font-semibold">{label}</dt>
+                    <dd className="min-w-0 break-words text-neutral-600 dark:text-neutral-300">
+                      {value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
 
-      {/* Usage and Limits Section */}
-      <div className="bg-white dark:bg-neutral-800 shadow rounded-lg p-6 mt-6 text-neutral-700 dark:text-neutral-300">
-        <h3 className="text-xl font-semibold mb-4">Usage and Limits</h3>
-        <div className="space-y-3">
-          <div>
-            <span className="font-semibold">{profileData.role === 'guest' ? "Messages:" : "Messages This Month:"}</span>
-            <span className="ml-2">
-              {(profileData.currentMessagesThisMonth ?? 0)} / {profileData.maxMessagesPerMonth != null ? profileData.maxMessagesPerMonth : 'Unlimited'}
-            </span>
+            <section className="rounded-2xl border border-neutral-200 bg-white p-5 sm:p-7 dark:border-neutral-700 dark:bg-neutral-850">
+              <h2 className="mb-5 text-xl font-bold tracking-tight">
+                {guest ? 'Guest limits' : 'Monthly usage'}
+              </h2>
+              <dl className="space-y-5">
+                <Usage
+                  label="Messages"
+                  used={profile.currentMessagesThisMonth ?? 0}
+                  limit={profile.maxMessagesPerMonth}
+                />
+                <Usage
+                  label="Reactions received"
+                  used={profile.reactionsReceivedThisMonth ?? 0}
+                  limit={profile.maxReactionsPerMonth}
+                />
+                <div className="flex flex-wrap justify-between gap-2 text-sm">
+                  <dt className="font-semibold">Reactions per new message</dt>
+                  <dd>{profile.maxReactionsPerMessage ?? 'Not set'}</dd>
+                </div>
+              </dl>
+              <p className="mt-5 text-sm text-neutral-600 dark:text-neutral-400">
+                {guest
+                  ? 'Guest limits are fixed. Contact support to request an increase.'
+                  : profile.lastUsageResetDate
+                    ? `Last reset on ${formatDate(profile.lastUsageResetDate)}`
+                    : 'Last reset date unavailable'}
+              </p>
+            </section>
           </div>
-          <div>
-            <span className="font-semibold">{profileData.role === 'guest' ? "Reactions Received by Your Content:" : "Reactions Received by Your Content This Month:"}</span>
-            <span className="ml-2">
-              {(profileData.reactionsReceivedThisMonth ?? 0)} / {profileData.maxReactionsPerMonth != null ? profileData.maxReactionsPerMonth : 'Unlimited'}
-            </span>
-          </div>
-          <div>
-            <span className="font-semibold">Default Reactions Allowed for New Messages:</span>
-            <span className="ml-2">
-              {profileData.maxReactionsPerMessage != null ? profileData.maxReactionsPerMessage : 'Not set'}
-            </span>
-          </div>
-          {profileData.role === 'guest' ? (
+
+          <section className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-neutral-200 pt-6 dark:border-neutral-700">
             <div>
-              <span className="font-semibold">Usage Resets On:</span>
-              <span className="ml-2">Your limits are fixed. To increase them, please contact support@reactlyve.com or sign up for an account.</span>
+              <h2 className="font-semibold">Account deletion</h2>
+              <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-300">
+                {guest ? (
+                  <>
+                    To delete your guest account, email{' '}
+                    <a className="underline" href="mailto:support@reactlyve.com">
+                      support@reactlyve.com
+                    </a>
+                    .
+                  </>
+                ) : (
+                  'Deleting your account permanently removes your messages, reactions and replies.'
+                )}
+              </p>
             </div>
-          ) : (
-            <div>
-              <span className="font-semibold">Usage Resets On:</span>
-              <span className="ml-2">
-                {profileData.lastUsageResetDate ? formatDate(profileData.lastUsageResetDate) : 'N/A'}
-              </span>
-            </div>
-          )}
-        </div>
-      </div>
+            {!guest && (
+              <Button variant="outline" onClick={() => setConfirm(true)}>
+                Delete account
+              </Button>
+            )}
+          </section>
 
-
-      <div className="mt-8 text-neutral-700 dark:text-neutral-300">
-        <h3 className="text-xl font-semibold mb-3">Account Management</h3>
-        <Button
-          variant="danger"
-          onClick={handleDeleteButtonClick}
-        >
-          Delete Account
-        </Button>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
-          This action is irreversible and will permanently delete your account and all associated data.
-        </p>
-      </div>
-
-      {isDeleteModalOpen && ( // Ensure Modal is only rendered when isOpen is true
-        <Modal
-          isOpen={isDeleteModalOpen}
-          onClose={() => setIsDeleteModalOpen(false)}
-          title="Confirm Account Deletion"
-          size="md"
-        >
-          <div className="space-y-4">
-            <p className="text-sm text-gray-600 dark:text-gray-300">
-              Are you sure you want to delete your account? This action is irreversible and will remove all your messages, reactions, replies, and associated content.
+          <Modal
+            isOpen={confirm}
+            onClose={() => {
+              if (!isDeleting) setConfirm(false);
+            }}
+            title="Delete your account?"
+            footer={
+              <>
+                <Button variant="outline" onClick={() => setConfirm(false)} disabled={isDeleting}>
+                  Cancel
+                </Button>
+                <Button variant="danger" onClick={deleteAccount} isLoading={isDeleting}>
+                  Delete account
+                </Button>
+              </>
+            }
+          >
+            <p className="text-sm text-neutral-700 dark:text-neutral-300">
+              Your account and all your messages, reactions and replies will be permanently deleted.
+              This can’t be undone.
             </p>
-            <p className="text-sm font-semibold text-red-600 dark:text-red-400">
-              All your data will be permanently lost.
-            </p>
-          </div>
-          <div className="mt-6 flex justify-end space-x-3">
-            <Button
-              variant="outline"
-              onClick={() => setIsDeleteModalOpen(false)}
-              disabled={isDeleting}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="danger"
-              onClick={handleDeleteAccount}
-              isLoading={isDeleting}
-              disabled={isDeleting}
-            >
-              Confirm Delete
-            </Button>
-          </div>
-        </Modal>
+          </Modal>
+        </>
       )}
-      </div> {/* This is the crucial closing div for "space-y-6" */}
-    </DashboardLayout> // This is the crucial closing tag for DashboardLayout
+    </DashboardLayout>
   );
-};
-
-export default ProfilePage;
+}

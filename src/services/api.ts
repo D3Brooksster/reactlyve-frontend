@@ -104,18 +104,19 @@ export const messageLinksApi = {
 
 // ------------------ REACTIONS API ------------------
 export const reactionsApi = {
-  init: (messageId: string, sessionId: string, name?: string, linkId?: string) => {
-    // Backend expects sessionid in body and optional linkId
+  init: (messageId: string, sessionId: string, name?: string, linkId?: string, passcode?: string) => {
     return api.post(`/reactions/init/${messageId}`, {
       sessionid: sessionId,
       name,
       linkId,
+      oneTake: true,
+      passcode,
     });
   },
 
   uploadVideoToReaction: (reactionId: string, video: Blob) => {
     const formData = new FormData();
-    formData.append('video', video, 'reaction.webm');
+    formData.append('video', video, video.type.startsWith('video/mp4') ? 'reaction.mp4' : 'reaction.webm');
     // Backend returns { success, message, videoUrl } (camelCase)
     return api.put(`/reactions/${reactionId}/video`, formData, {
       headers: {
@@ -124,18 +125,6 @@ export const reactionsApi = {
     });
   },
 
-  upload: (messageId: string, video: Blob) => {
-    const formData = new FormData();
-    // Backend's messageController#recordReaction expects 'name' in req.body if sent with FormData.
-    // If 'name' is part of this call, ensure formData.append('name', nameValue);
-    formData.append('video', video, 'reaction.webm');
-    // Backend returns { success, message, reactionId } (camelCase)
-    return api.post(`/reactions/${messageId}`, formData, {
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
-    });
-  },
   // Backend for getByMessageId now returns objects with camelCase keys
   // (e.g., reaction.videoUrl, reaction.createdAt)
   getByMessageId: (messageId: string) => api.get(`/reactions/message/${messageId}`),

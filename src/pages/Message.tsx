@@ -1,33 +1,28 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import MainLayout from '../layouts/MainLayout';
-import { useAuth } from '../context/AuthContext'; // Adjust path if necessary
-import { formatDistance } from 'date-fns';
-import {
-  ClipboardIcon,
-  DownloadIcon,
-  CopyIcon,
-  LinkIcon,
-  Trash2Icon,
-  Edit3Icon,
-  Share2Icon,
-} from 'lucide-react';
-import api, { messagesApi, reactionsApi, messageLinksApi } from '@/services/api';
-import { MESSAGE_ROUTES } from '@/components/constants/apiRoutes';
-import type { MessageWithReactions } from '../types/message';
-import Modal from '@/components/common/Modal';
-import Button from '@/components/common/Button';
-import Input from '@/components/common/Input'; // Added Input
+import { ArrowLeft, ArrowUpRight, Copy, MailOpen, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import DashboardLayout from '../layouts/DashboardLayout';
+import { useAuth } from '../context/AuthContext';
+import { messagesApi, reactionsApi, messageLinksApi } from '../services/api';
+import type { MessageWithReactions } from '../types/message';
 import type { Reaction } from '../types/reaction';
-import type { Reply } from '../types/message';
+import Modal from '../components/common/Modal';
+import Button from '../components/common/Button';
+import Input from '../components/common/Input';
+import LoadingSpinner from '../components/common/LoadingSpinner';
 import { normalizeMessage } from '../utils/normalizeKeys';
+import { formatDateTime } from '../utils/formatters';
 import { getTransformedCloudinaryUrl } from '../utils/mediaHelpers';
-import { QRCodeSVG } from 'qrcode.react';
-import VideoPlayer from '../components/dashboard/VideoPlayer'; // Added VideoPlayer import
+import VideoPlayer from '../components/dashboard/VideoPlayer';
 import LinksModal from '../components/dashboard/LinksModal';
+import { MessageDelivery } from '../components/dashboard/DeliveryStatus';
+import { copyText } from '../components/dashboard/clipboard';
+import LinkActions from '../components/dashboard/LinkActions';
+import MediaReview from '../components/dashboard/MediaReview';
+import ReactionContent, { DownloadLink } from '../components/dashboard/ReactionContent';
 
-const Message: React.FC = () => {
+export default function Message() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [showDeleteConfirmModal, setShowDeleteConfirmModal] = useState(false);
@@ -37,14 +32,14 @@ const Message: React.FC = () => {
   const [isDeletingReaction, setIsDeletingReaction] = useState(false);
   const [showDeleteAllReactionsModal, setShowDeleteAllReactionsModal] = useState(false);
   const [isDeletingAllReactions, setIsDeletingAllReactions] = useState(false);
-  const [manualReviewReactionId, setManualReviewReactionId] = useState<string | null>(null);
   const [message, setMessage] = useState<MessageWithReactions | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState({ passcode: false, link: false });
-  const [showQrCode, setShowQrCode] = useState(false);
   const [isLinksModalOpen, setIsLinksModalOpen] = useState(false);
-  const [linkStats, setLinkStats] = useState({ liveOneTime: 0, expiredOneTime: 0 });
+  const [linkStats, setLinkStats] = useState<{
+    liveOneTime: number;
+    expiredOneTime: number;
+  } | null>(null);
 
   const { user: loggedInUser } = useAuth();
   const isGuestUser = loggedInUser?.role === 'guest';
@@ -58,49 +53,44 @@ const Message: React.FC = () => {
   const [isReactionLengthModalOpen, setIsReactionLengthModalOpen] = useState(false);
   const [currentReactionLengthValue, setCurrentReactionLengthValue] = useState(15); // Default to 15s, will be clamped
   const [isUpdatingReactionLength, setIsUpdatingReactionLength] = useState(false);
-  const [isSubmittingManualReview, setIsSubmittingManualReview] = useState(false);
+  const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
-    const fetchMessageDetails = async () => {
-      try {
-        setLoading(true);
-        const response = await api.get(MESSAGE_ROUTES.GET_BY_ID(id!));
-        if (!response.data) throw new Error('No message found');
-        setMessage(response.data);
-      } catch (err) {
-        setError('Failed to load message details');
-      } finally {
-        setLoading(false);
-      }
+    if (!id) return;
+    let active = true;
+    setLoading(true);
+    setError(null);
+    setLinkStats(null);
+
+    messagesApi
+      .getById(id)
+      .then(({ data }) => {
+        if (active) setMessage(normalizeMessage(data));
+      })
+      .catch(() => {
+        if (active) setError('Failed to load message');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    messageLinksApi
+      .list(id)
+      .then(({ data }) => {
+        if (active) setLinkStats(data.stats ?? null);
+      })
+      .catch(() => {
+        if (active) setLinkStats(null);
+      });
+
+    return () => {
+      active = false;
     };
+  }, [id, refresh]);
 
-    if (id) fetchMessageDetails();
-  }, [id]);
-
-  useEffect(() => {
-    const fetchStats = async () => {
-      if (!id) return;
-      try {
-        const res = await messageLinksApi.list(id);
-        if (res.data.stats) {
-          setLinkStats({
-            liveOneTime: res.data.stats.liveOneTime || 0,
-            expiredOneTime: res.data.stats.expiredOneTime || 0,
-          });
-        }
-      } catch (e) {
-        console.error('Failed to fetch link stats');
-      }
-    };
-    fetchStats();
-  }, [id]);
-
-  // Scroll to top when message details are loaded (keep this effect separate)
-  useEffect(() => {
-    if (message) {
-      window.scrollTo(0, 0);
-    }
-  }, [message]);
+  const handleLinksModalClose = (changed: boolean) => {
+    setIsLinksModalOpen(false);
+    if (changed) setRefresh(value => value + 1);
+  };
 
   // Passcode Modal Handlers
   const handleOpenPasscodeModal = () => {
@@ -112,25 +102,10 @@ const Message: React.FC = () => {
     setIsPasscodeModalOpen(false);
   };
 
-  const handleLinksModalClose = () => {
-    setIsLinksModalOpen(false);
-    if (id) {
-      messageLinksApi
-        .list(id)
-        .then(res => {
-          if (res.data.stats) {
-            setLinkStats({
-              liveOneTime: res.data.stats.liveOneTime || 0,
-              expiredOneTime: res.data.stats.expiredOneTime || 0,
-            });
-          }
-        })
-        .catch(() => {});
-    }
-  };
+  const passcodeTooShort = currentPasscodeValue.length > 0 && currentPasscodeValue.trim().length < 4;
 
   const handleSavePasscode = async () => {
-    if (!id || !message) return;
+    if (!id || !message || passcodeTooShort) return;
     setIsUpdatingPasscode(true);
 
     const originalPasscode = message?.passcode || '';
@@ -146,20 +121,11 @@ const Message: React.FC = () => {
 
     try {
       const response = await messagesApi.updateMessageDetails(id, updateData);
-      const updatedFields = normalizeMessage(response.data);
-      setMessage(prevMessage => {
-        if (!prevMessage) return null;
-        const newReactions =
-          updatedFields.reactions !== undefined ? updatedFields.reactions : prevMessage.reactions;
-        return {
-          ...prevMessage,
-          ...updatedFields,
-          reactions: newReactions,
-        };
-      });
-      toast.success('Passcode updated successfully');
+      setMessage(
+        prev => prev && { ...prev, passcode: response.data?.passcode ?? newPasscode ?? undefined }
+      );
+      toast.success('Passcode updated');
       handleClosePasscodeModal();
-      setTimeout(() => window.location.reload(), 1000); // Reload after 1 second
     } catch (err) {
       toast.error('Failed to update passcode');
       console.error('Error updating passcode:', err);
@@ -197,20 +163,16 @@ const Message: React.FC = () => {
 
     try {
       const response = await messagesApi.updateMessageDetails(id, updateData);
-      const updatedFields = normalizeMessage(response.data);
-      setMessage(prevMessage => {
-        if (!prevMessage) return null;
-        const newReactions =
-          updatedFields.reactions !== undefined ? updatedFields.reactions : prevMessage.reactions;
-        return {
-          ...prevMessage,
-          ...updatedFields,
-          reactions: newReactions,
-        };
-      });
-      toast.success('Reaction length updated successfully');
+      setMessage(
+        prev =>
+          prev && {
+            ...prev,
+            reaction_length:
+              response.data?.reaction_length ?? response.data?.reactionLength ?? validatedLength,
+          }
+      );
+      toast.success('Reaction length updated');
       handleCloseReactionLengthModal();
-      setTimeout(() => window.location.reload(), 1000); // Reload after 1 second
     } catch (err) {
       toast.error('Failed to update reaction length');
       console.error('Error updating reaction length:', err);
@@ -240,13 +202,7 @@ const Message: React.FC = () => {
     setIsDeletingReaction(true);
     try {
       await reactionsApi.deleteReactionById(reactionToDeleteId);
-      setMessage(prevMessage => {
-        if (!prevMessage || !prevMessage.reactions) return prevMessage;
-        return {
-          ...prevMessage,
-          reactions: prevMessage.reactions.filter(reaction => reaction.id !== reactionToDeleteId),
-        };
-      });
+      setRefresh(value => value + 1);
       toast.success('Reaction deleted successfully');
     } catch (err) {
       toast.error('Failed to delete reaction. Please try again');
@@ -268,13 +224,7 @@ const Message: React.FC = () => {
     setIsDeletingAllReactions(true);
     try {
       await reactionsApi.deleteAllForMessage(id);
-      setMessage(prevMessage => {
-        if (!prevMessage) return null;
-        return {
-          ...prevMessage,
-          reactions: [], // Set reactions to an empty array
-        };
-      });
+      setRefresh(value => value + 1);
       toast.success('All reactions for this message deleted successfully');
     } catch (err) {
       toast.error('Failed to delete all reactions. Please try again');
@@ -285,865 +235,486 @@ const Message: React.FC = () => {
     }
   };
 
-  const normalizedMessage = message ? normalizeMessage(message) : null;
-
-
-  const copyToClipboard = (text: string | undefined, type: 'passcode' | 'link') => {
-    if (!text) return;
-    navigator.clipboard.writeText(text);
-    setCopied(prev => ({ ...prev, [type]: true }));
-    setTimeout(() => {
-      setCopied(prev => ({ ...prev, [type]: false }));
-    }, 2000);
-  };
-
-  const handleShare = () => {
-    if (!normalizedMessage?.shareableLink) return;
-
-    if (navigator.share) {
-      let shareText;
-      if (message?.passcode) {
-        shareText = `Check out my surprise message!\nPasscode: ${message.passcode}\n`;
-      } else {
-        shareText = 'Check out my surprise message!\n\n';
-      }
-
-      navigator
-        .share({
-          title: 'Reactlyve Message',
-          text: shareText,
-          url: normalizedMessage.shareableLink,
-        })
-        .catch(error => {
-          console.error('Error sharing:', error);
-          copyToClipboard(normalizedMessage.shareableLink, 'link');
-        });
-    } else {
-      copyToClipboard(normalizedMessage.shareableLink, 'link');
-    }
-  };
-
-
-  const formatDate = (dateStr: string) => {
-    const date = new Date(dateStr);
-    return {
-      formattedDate: date.toLocaleDateString('en-US', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-      }),
-      timeAgo: formatDistance(date, new Date(), { addSuffix: true }),
-    };
-  };
-
   if (loading) {
     return (
-      <MainLayout>
-        <div className="flex h-96 items-center justify-center">
-          <div className="h-12 w-12 animate-spin rounded-full border-4 border-neutral-300 border-t-blue-600"></div>
+      <DashboardLayout>
+        <div className="flex justify-center py-14" role="status">
+          <LoadingSpinner />
+          <span className="sr-only">Loading message</span>
         </div>
-      </MainLayout>
+      </DashboardLayout>
     );
   }
 
-  if (error || !message) {
+  if (error || !message || !id) {
     return (
-      <MainLayout>
-        <div className="flex h-96 items-center justify-center">
-          <div className="text-center">
-            <h2 className="text-2xl font-bold text-red-600">Error</h2>
-            <p className="mt-2 text-neutral-700 dark:text-neutral-300">
-              {error || 'Message not found'}
-            </p>
-          </div>
-        </div>
-      </MainLayout>
+      <DashboardLayout>
+        <p role="alert" className="mb-4">
+          We couldn’t load this message. It may no longer be available.
+        </p>
+        <Link to="/dashboard" className="font-semibold underline">
+          Back to dashboard
+        </Link>
+      </DashboardLayout>
     );
   }
 
-  // Message is guaranteed to be non-null here due to the check above,
-  // so normalizedMessage will also be non-null.
-  const { formattedDate, timeAgo } = formatDate(normalizedMessage!.createdAt);
-
-  const hasReactions =
-    normalizedMessage && normalizedMessage.reactions && normalizedMessage.reactions.length > 0;
-
-  let imageElement = null;
-  // normalizedMessage could be null if message was null, but the `if (error || !message)` block handles that.
-  // However, to be extremely safe, we can add a check for normalizedMessage here.
-  if (
-    normalizedMessage &&
-    normalizedMessage.moderationStatus !== 'rejected' &&
-    normalizedMessage.moderationStatus !== 'manual_review' &&
-    normalizedMessage.mediaType === 'image' &&
-    normalizedMessage.imageUrl
-  ) {
-    const transformedImgUrl = normalizedMessage.imageUrl
-      ? getTransformedCloudinaryUrl(
-          normalizedMessage.imageUrl,
-          normalizedMessage.fileSizeInBytes || 0
-        )
-      : '';
-    imageElement = (
-      <div className="mb-6">
-        <h2 className="mb-2 text-lg font-semibold text-neutral-900 dark:text-white">Image</h2>
-        <div className="relative inline-block">
-          <img
-            src={transformedImgUrl}
-            alt="Message"
-            className="w-full max-w-lg rounded object-cover"
-          />
-          {normalizedMessage.downloadUrl && (
-            <a
-              href={normalizedMessage.downloadUrl}
-              download
-              className="absolute right-2 top-2 rounded-full bg-black/60 p-2 text-white hover:bg-black"
-            >
-              <DownloadIcon size={20} />
-              <span className="sr-only">Download Image</span>
-            </a>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  let videoElement = null;
-  // Similar safety check for normalizedMessage
-  if (
-    normalizedMessage &&
-    normalizedMessage.moderationStatus !== 'rejected' &&
-    normalizedMessage.moderationStatus !== 'manual_review' &&
-    normalizedMessage.mediaType === 'video' &&
-    normalizedMessage.videoUrl
-  ) {
-    const transformedVidUrl = normalizedMessage.videoUrl
-      ? getTransformedCloudinaryUrl(
-          normalizedMessage.videoUrl,
-          normalizedMessage.fileSizeInBytes || 0
-        )
-      : '';
-    videoElement = (
-      <div className="mb-6">
-        <h2 className="mb-2 text-lg font-semibold text-neutral-900 dark:text-white">Video</h2>
-        <div className="relative w-full max-w-lg">
-          <VideoPlayer
-            src={transformedVidUrl}
-            poster={normalizedMessage.thumbnailUrl || undefined}
-            className="w-full"
-            autoPlay={false}
-            initialDurationSeconds={
-              typeof message.duration === 'number' ? message.duration : undefined
-            }
-          />
-          {normalizedMessage.downloadUrl && (
-            <a
-              href={normalizedMessage.downloadUrl}
-              download
-              className="absolute right-2 top-2 rounded-full bg-black/60 p-2 text-white hover:bg-black"
-            >
-              <DownloadIcon size={20} />
-              <span className="sr-only">Download Video</span>
-            </a>
-          )}
-        </div>
-      </div>
-    );
-  }
+  const normalized = normalizeMessage(message);
+  const reactions: Reaction[] = normalized.reactions;
+  const showLimits =
+    normalized.reactions_used !== undefined ||
+    normalized.reactions_remaining !== undefined ||
+    normalized.max_reactions_allowed !== undefined;
 
   return (
-    <MainLayout>
-      <div className="mx-auto max-w-4xl px-4 py-8">
-        <div className="overflow-hidden rounded-lg bg-white shadow dark:bg-neutral-800">
-          <div className="p-6">
-            {/* Header */}
-            <div className="flex items-center justify-between mb-6 border-b border-neutral-200 pb-4 dark:border-neutral-700">
-              <div>
-                <h1 className="text-2xl font-bold text-neutral-900 dark:text-white">
-                  Message Details
-                </h1>
-                <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-                  {formattedDate} ({timeAgo})
-                </p>
-              </div>
-              <div className="flex space-x-2">
-                {/* The old "Edit Options" button is removed by not including it here. */}
-                {message && !loading && (
-                  <Button
-                    variant="outline" // Changed from dangerOutline
-                    size="sm"
-                    onClick={() => setShowDeleteConfirmModal(true)}
-                    disabled={isDeleting}
-                    className="text-red-600 border-red-600 hover:bg-red-100 dark:text-red-400 dark:border-red-400 dark:hover:bg-red-900/30 dark:hover:text-red-300"
-                    leftIcon={<Trash2Icon size={16} />}
-                  >
-                    Delete Message
-                  </Button>
-                )}
-              </div>
-            </div>
-
-            {/* Message content */}
-            <div className="mb-6">
-              <h2 className="mb-2 text-lg font-semibold text-neutral-900 dark:text-white">
-                Message Content
-              </h2>
-              <div className="rounded-md bg-neutral-100 p-4 dark:bg-neutral-700">
-                <p className="text-neutral-700 dark:text-neutral-200">{message.content}</p>
-              </div>
-            </div>
-
-            {(normalizedMessage.moderationStatus === 'rejected' ||
-              normalizedMessage.moderationStatus === 'manual_review') && (
-              <div className="mb-6 rounded-md bg-neutral-100 p-4 dark:bg-neutral-700">
-                <p className="mb-1 break-words text-base font-medium text-neutral-500 dark:text-neutral-400">
-                  {normalizedMessage.moderationDetails
-                    ? `This image was rejected: ${normalizedMessage.moderationDetails}`
-                    : 'This media failed moderation.'}
-                </p>
-                <Button
-                  size="sm"
-                  className="mt-2"
-                  disabled={normalizedMessage.moderationStatus === 'manual_review'}
-                  onClick={async () => {
-                    setIsSubmittingManualReview(true);
-                    try {
-                      await messagesApi.submitForManualReview(id!);
-                      toast.success('Submitted for manual review');
-                    } catch (err) {
-                      toast.error('Failed to submit for review');
-                    } finally {
-                      setIsSubmittingManualReview(false);
-                    }
-                  }}
-                  isLoading={isSubmittingManualReview}
-                >
-                  {normalizedMessage.moderationStatus === 'manual_review'
-                    ? 'Manual Review Pending'
-                    : 'Request Manual Review'}
-                </Button>
-              </div>
-            )}
-
-            {/* Media */}
-            {imageElement}
-            {videoElement}
-
-            {/* Shareable link, passcode, reaction length, and reaction stats */}
-            <div className="mb-6 flex flex-col gap-4">
-              {' '}
-              {/* Outer container for rows */}
-              {/* Desktop Row 1: Shareable Link and Passcode */}
-              <div className="lg:grid lg:grid-cols-2 lg:gap-4 flex flex-col gap-4">
-                {normalizedMessage.shareableLink && (
-                  <div>
-                    <h2 className="mb-2 text-lg font-semibold text-neutral-900 dark:text-white">
-                      Reusable Link
-                    </h2>
-                    <div className="rounded-md bg-neutral-100 dark:bg-neutral-700">
-                      <div className="flex items-center gap-2 p-3">
-                        <p className="flex-1 truncate text-sm text-neutral-700 dark:text-neutral-300">
-                          {normalizedMessage.shareableLink}
-                        </p>
-                        <button
-                          onClick={() => copyToClipboard(normalizedMessage.shareableLink, 'link')}
-                          className="rounded-md bg-blue-600 p-2 text-white hover:bg-blue-700"
-                        >
-                          {copied.link ? <ClipboardIcon size={16} /> : <CopyIcon size={16} />}
-                        </button>
-                        <button
-                          onClick={handleShare}
-                          className="ml-2 rounded-md bg-secondary-600 p-2 text-white hover:bg-secondary-700"
-                        >
-                          <Share2Icon size={16} />
-                        </button>
-                        <button
-                          onClick={() => setShowQrCode(!showQrCode)}
-                          aria-label={showQrCode ? 'Hide QR Code' : 'Show QR Code'}
-                          className={`ml-2 rounded-md p-2 transition-colors ${
-                            showQrCode
-                              ? 'bg-neutral-300 text-neutral-800 hover:bg-neutral-400 dark:bg-neutral-600 dark:text-white dark:hover:bg-neutral-500'
-                              : 'bg-green-600 text-white hover:bg-green-700'
-                          }`}
-                        >
-                          <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            className="h-4 w-4"
-                            viewBox="0 0 20 20"
-                            fill="currentColor"
-                          >
-                            <path
-                              fillRule="evenodd"
-                              d="M3 4a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1H4a1 1 0 01-1-1V4zm2 2V5h1v1H5zM3 13a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1H4a1 1 0 01-1-1v-3zm2 2v-1h1v1H5zM13 3a1 1 0 00-1 1v3a1 1 0 001 1h3a1 1 0 001-1V4a1 1 0 00-1-1h-3zm1 2v1h1V5h-1z"
-                              clipRule="evenodd"
-                            />
-                            <path d="M11 4a1 1 0 10-2 0v1a1 1 0 002 0V4zM10 7a1 1 0 011 1v1h2a1 1 0 110 2h-3a1 1 0 01-1-1V8a1 1 0 011-1zM16 9a1 1 0 100 2 1 1 0 000-2zM9 13a1 1 0 011-1h1a1 1 0 110 2v2a1 1 0 11-2 0v-3zM7 11a1 1 0 100-2H4a1 1 0 100 2h3zM17 13a1 1 0 01-1 1h-2a1 1 0 110-2h2a1 1 0 011 1zM16 17a1 1 0 100-2h-3a1 1 0 100 2h3z" />
-                          </svg>
-                        </button>
-                      </div>
-                      {copied.link && (
-                        <p className="mt-1 text-xs text-green-600 dark:text-green-400">
-                          Link copied to clipboard
-                        </p>
-                      )}
-                      {showQrCode && normalizedMessage.shareableLink && (
-                        <div className="mt-4 text-center">
-                          <h3 className="mb-2 text-md font-semibold text-neutral-900 dark:text-white">
-                            Scan QR Code
-                          </h3>
-                          <div className="inline-block rounded-lg bg-white p-4 shadow">
-                            <QRCodeSVG
-                              value={normalizedMessage.shareableLink}
-                              size={200}
-                              bgColor={'#ffffff'}
-                              fgColor={'#000000'}
-                              level={'L'}
-                            />
-                          </div>
-                          <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400">
-                            Scan this QR code to access the shareable link.
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {id && (
-                  <div>
-                    <h2 className="mb-2 mt-3 text-lg font-semibold text-neutral-900 dark:text-white">
-                      One Time Links
-                    </h2>
-                    <div className="flex items-center justify-between rounded-md bg-neutral-100 p-3 dark:bg-neutral-700">
-                      <p className="text-sm text-neutral-700 dark:text-neutral-300">
-                        Live: {linkStats.liveOneTime} / Viewed: {linkStats.expiredOneTime}
-                      </p>
-                      <button
-                        onClick={() => setIsLinksModalOpen(true)}
-                        className="text-sm text-blue-600 hover:underline dark:text-blue-400"
-                      >
-                        Manage
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Passcode Display - Always show section, indicate if not set */}
-                {message && (
-                  <div>
-                    <h2 className="mb-2 text-lg font-semibold text-neutral-900 dark:text-white">
-                      Passcode
-                    </h2>
-                    <div className="flex items-center gap-2 rounded-md bg-neutral-100 p-3 dark:bg-neutral-700">
-                      <p className="flex-1 text-sm font-mono text-neutral-700 dark:text-neutral-300">
-                        {message.passcode ? (
-                          message.passcode
-                        ) : (
-                          <span className="italic">Not Set</span>
-                        )}
-                      </p>
-                      {/* Only show copy button if passcode is set */}
-                      {message.passcode && (
-                        <button
-                          onClick={() => copyToClipboard(message.passcode, 'passcode')}
-                          className="rounded-md bg-blue-600 p-2 text-white hover:bg-blue-700"
-                          title="Copy Passcode"
-                        >
-                          {copied.passcode ? <ClipboardIcon size={16} /> : <CopyIcon size={16} />}
-                        </button>
-                      )}
-                      <button
-                        onClick={handleOpenPasscodeModal}
-                        className="ml-2 rounded-md p-1 text-neutral-500 hover:text-blue-600 dark:text-neutral-400 dark:hover:text-blue-500"
-                        title="Edit Passcode"
-                      >
-                        <Edit3Icon size={16} />
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-              {/* Desktop Row 2: Reaction Length and Reaction Stats */}
-              <div className="lg:grid lg:grid-cols-2 lg:gap-4 flex flex-col gap-4">
-                {/* Reaction Length Display */}
-                {normalizedMessage && typeof normalizedMessage.reaction_length === 'number' && (
-                  <div>
-                    <h2 className="mb-2 text-lg font-semibold text-neutral-900 dark:text-white">
-                      Reaction Length
-                    </h2>
-                    <div className="flex items-center justify-between gap-2 rounded-md bg-neutral-100 p-3 dark:bg-neutral-700">
-                      <p className="text-sm text-neutral-700 dark:text-neutral-300">
-                        {normalizedMessage.reaction_length} seconds
-                      </p>
-                      <button
-                        onClick={handleOpenReactionLengthModal}
-                        className="ml-2 rounded-md p-1 text-neutral-500 hover:text-blue-600 dark:text-neutral-400 dark:hover:text-blue-500"
-                        title="Edit Reaction Length"
-                      >
-                        <Edit3Icon size={16} />
-                      </button>
-                    </div>
-                  </div>
-                )}
-                {/* Reaction Stats Display */}
-                {normalizedMessage &&
-                  (normalizedMessage.reactions_used !== undefined ||
-                    normalizedMessage.reactions_remaining !== undefined ||
-                    normalizedMessage.max_reactions_allowed !== undefined) && (
-                    <div>
-                      <h2 className="mb-2 text-lg font-semibold text-neutral-900 dark:text-white">
-                        Reaction Stats
-                      </h2>
-                      <div className="rounded-md bg-neutral-100 p-3 dark:bg-neutral-700">
-                        <p className="text-sm text-neutral-700 dark:text-neutral-300">
-                          Used: {normalizedMessage.reactions_used ?? 'N/A'} /{' '}
-                          {normalizedMessage.max_reactions_allowed ?? 'Unlimited'}
-                        </p>
-                        <p className="text-sm text-neutral-700 dark:text-neutral-300">
-                          Remaining: {normalizedMessage.reactions_remaining ?? 'N/A'}
-                        </p>
-                      </div>
-                    </div>
-                  )}
-              </div>
-            </div>
-
-            {/* Reactions and Replies */}
-            {hasReactions ? (
-              <div className="mb-6">
-                <div className="flex justify-between items-center mb-2">
-                  <h2 className="text-lg font-semibold text-neutral-900 dark:text-white">
-                    Reactions
-                  </h2>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setShowDeleteAllReactionsModal(true)}
-                    disabled={
-                      isGuestUser || isDeletingAllReactions || !normalizedMessage?.reactions?.length
-                    }
-                    isLoading={isDeletingAllReactions}
-                    className="text-red-600 border-red-600 hover:bg-red-50 dark:text-red-400 dark:border-red-400 dark:hover:bg-red-900/30"
-                    title={isGuestUser ? 'Guests cannot clear all reactions.' : undefined}
-                  >
-                    <Trash2Icon size={16} className="mr-1" />
-                    Clear All Reactions
-                  </Button>
-                </div>
-                <div className="grid gap-6 sm:grid-cols-2">
-                  {hasReactions &&
-                    normalizedMessage &&
-                    normalizedMessage.reactions.map(
-                      (
-                        reaction: Reaction & {
-                          name?: string;
-                          videoUrl?: string;
-                          thumbnailUrl?: string;
-                          duration?: number;
-                          replies?: { id: string; text: string; createdAt: string }[];
-                        }
-                      ) => {
-                        return (
-                          <div
-                            key={reaction.id}
-                            className="rounded-md bg-neutral-100 p-4 dark:bg-neutral-700"
-                          >
-                            <div className="flex justify-between items-start mb-2">
-                              <div>
-                                {reaction.name && (
-                                  <p className="text-md font-semibold text-neutral-800 dark:text-neutral-100">
-                                    From:{' '}
-                                    <Link
-                                      to={`/reaction/${reaction.id}`}
-                                      className="text-blue-600 hover:underline dark:text-blue-400"
-                                      title="View Reaction"
-                                    >
-                                      {reaction.name}
-                                    </Link>
-                                  </p>
-                                )}
-                                <p className="text-sm text-neutral-700 dark:text-neutral-300">
-                                  Received on {new Date(reaction.createdAt).toLocaleString()}
-                                </p>
-                                {(reaction.moderationStatus === 'rejected' ||
-                                  reaction.moderationStatus === 'manual_review') && (
-                                  <div className="mt-2">
-                                    <p className="mb-1 break-words text-sm font-medium text-neutral-500 dark:text-neutral-400">
-                                      {reaction.moderationDetails
-                                        ? `Rejected: ${reaction.moderationDetails}`
-                                        : 'This reaction failed moderation.'}
-                                    </p>
-                                    <Button
-                                      size="sm"
-                                      disabled={reaction.moderationStatus === 'manual_review'}
-                                      onClick={async () => {
-                                        setManualReviewReactionId(reaction.id);
-                                        try {
-                                          await reactionsApi.submitForManualReview(reaction.id);
-                                          toast.success('Reaction sent for review');
-                                        } catch (err) {
-                                          toast.error('Failed to submit reaction');
-                                        } finally {
-                                          setManualReviewReactionId(null);
-                                        }
-                                      }}
-                                      isLoading={manualReviewReactionId === reaction.id}
-                                    >
-                                      {reaction.moderationStatus === 'manual_review'
-                                        ? 'Manual Review Pending'
-                                        : 'Request Manual Review'}
-                                    </Button>
-                                  </div>
-                                )}
-                              </div>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => openDeleteReactionModal(reaction.id)}
-                                className="p-2 text-neutral-500 hover:text-red-600 hover:bg-red-50 dark:text-neutral-400 dark:hover:text-red-500 dark:hover:bg-red-900/30"
-                                disabled={
-                                  isGuestUser ||
-                                  (isDeletingReaction && reactionToDeleteId === reaction.id)
-                                }
-                                isLoading={isDeletingReaction && reactionToDeleteId === reaction.id}
-                                title={
-                                  isGuestUser
-                                    ? 'Guests cannot delete reactions.'
-                                    : 'Delete Reaction'
-                                }
-                              >
-                                <Trash2Icon size={16} />
-                              </Button>
-                            </div>
-
-                            {reaction.videoUrl &&
-                            reaction.moderationStatus !== 'rejected' &&
-                            reaction.moderationStatus !== 'manual_review' ? (
-                              <>
-                                {(() => {
-                                  let transformedReactionVideoUrl = reaction.videoUrl;
-                                  if (reaction.videoUrl) {
-                                    transformedReactionVideoUrl = getTransformedCloudinaryUrl(
-                                      reaction.videoUrl,
-                                      0
-                                    );
-                                  }
-                                  return (
-                                    <div className="relative">
-                                      <VideoPlayer
-                                        src={transformedReactionVideoUrl}
-                                        poster={reaction.thumbnailUrl || undefined}
-                                        className="w-full rounded"
-                                        autoPlay={false}
-                                        initialDurationSeconds={
-                                          typeof reaction.duration === 'number'
-                                            ? reaction.duration
-                                            : undefined
-                                        }
-                                      />
-                                      {reaction.downloadUrl && (
-                                        <a
-                                          href={reaction.downloadUrl}
-                                          download
-                                          className="absolute right-2 top-2 rounded-full bg-black/60 p-2 text-white hover:bg-black"
-                                        >
-                                          <DownloadIcon size={20} />
-                                          <span className="sr-only">Download Reaction</span>
-                                        </a>
-                                      )}
-                                    </div>
-                                  );
-                                })()}
-                              </>
-                            ) : (
-                              (!reaction.replies || reaction.replies.length === 0) &&
-                              reaction.moderationStatus !== 'rejected' &&
-                              reaction.moderationStatus !== 'manual_review' && (
-                                <p className="my-4 text-sm text-neutral-600 dark:text-neutral-400">
-                                  No reaction video recorded or replies.
-                                </p>
-                              )
-                            )}
-
-                            {reaction.replies && reaction.replies.length > 0 && (
-                              <div className="mt-4 border-t pt-3 border-neutral-300 dark:border-neutral-600">
-                                <h4 className="mb-1 text-sm font-semibold text-neutral-900 dark:text-white">
-                                  Replies:
-                                </h4>
-                                <ul className="space-y-1 text-sm text-neutral-700 dark:text-neutral-300">
-                                  {reaction.replies.map(reply => (
-                                    <li
-                                      key={reply.id}
-                                      className="border-b pb-2 border-neutral-200 dark:border-neutral-600"
-                                    >
-                                      {reply.mediaUrl && (
-                                        <div className="relative mb-1">
-                                          {reply.mediaType === 'video' ? (
-                                            <VideoPlayer
-                                              src={getTransformedCloudinaryUrl(reply.mediaUrl, 0)}
-                                              poster={reply.thumbnailUrl || undefined}
-                                              className="w-full aspect-video rounded"
-                                              initialDurationSeconds={
-                                                typeof reply.duration === 'number'
-                                                  ? reply.duration
-                                                  : undefined
-                                              }
-                                            />
-                                          ) : reply.mediaType === 'audio' ? (
-                                            <audio
-                                              controls
-                                              src={reply.mediaUrl}
-                                              className="w-full"
-                                            />
-                                          ) : null}
-                                          {reply.downloadUrl && (
-                                            <a
-                                              href={reply.downloadUrl}
-                                              download
-                                              className="absolute right-2 top-2 rounded-full bg-black/60 p-2 text-white hover:bg-black"
-                                            >
-                                              <DownloadIcon size={20} />
-                                              <span className="sr-only">Download</span>
-                                            </a>
-                                          )}
-                                        </div>
-                                      )}
-                                      {reply.text && <span>"{reply.text}" </span>}
-                                      <span className="text-xs text-neutral-500">
-                                        ({new Date(reply.createdAt).toLocaleString()})
-                                      </span>
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      }
-                    )}
-                </div>
-              </div>
-            ) : (
-              <div className="mb-6 rounded-md bg-neutral-100 p-5 text-center dark:bg-neutral-700">
-                <p className="mb-3 text-neutral-700 dark:text-neutral-300">
-                  Share this link with your friend to capture their reaction!
-                </p>
-                {normalizedMessage.shareableLink && (
-                  <button
-                    onClick={() => copyToClipboard(normalizedMessage.shareableLink, 'link')}
-                    className="mx-auto flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2 text-white hover:bg-blue-700"
-                  >
-                    <LinkIcon size={16} />
-                    Copy Shareable Link
-                  </button>
-                )}
-              </div>
-            )}
+    <DashboardLayout>
+      <Link
+        to="/dashboard"
+        className="mb-5 inline-flex items-center gap-2 text-sm font-semibold text-neutral-600 hover:underline dark:text-neutral-300"
+      >
+        <ArrowLeft size={16} aria-hidden /> Dashboard
+      </Link>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">
+            Message details
+          </h1>
+          <time
+            dateTime={normalized.createdAt}
+            className="mt-1 block text-sm text-neutral-600 dark:text-neutral-400"
+          >
+            {formatDateTime(normalized.createdAt)}
+          </time>
+          <div className="mt-2 flex" role="status" aria-label="Message delivery">
+            <MessageDelivery message={message} />
           </div>
         </div>
-        <Modal
-          isOpen={showDeleteConfirmModal}
-          onClose={() => setShowDeleteConfirmModal(false)}
-          title="Delete Message"
-          size="sm"
-          footer={
-            <>
-              <Button
-                variant="outline"
-                onClick={() => setShowDeleteConfirmModal(false)}
-                disabled={isDeleting}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="danger"
-                onClick={handleDeleteMessage}
-                disabled={isDeleting}
-                isLoading={isDeleting}
-              >
-                {isDeleting ? 'Deleting...' : 'Delete Message'}
-              </Button>
-            </>
-          }
-        >
-          <p className="text-neutral-600 dark:text-neutral-300">
-            Are you sure you want to delete this message? This action will also delete all
-            associated reactions and cannot be undone.
-          </p>
-        </Modal>
-        <Modal
-          isOpen={showDeleteReactionModal}
-          onClose={() => {
-            setShowDeleteReactionModal(false);
-            setReactionToDeleteId(null);
-          }}
-          title="Delete Reaction"
-          size="sm"
-          footer={
-            <>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setShowDeleteReactionModal(false);
-                  setReactionToDeleteId(null);
-                }}
-                disabled={isDeletingReaction}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="danger"
-                onClick={handleDeleteSingleReaction}
-                disabled={isDeletingReaction}
-                isLoading={isDeletingReaction}
-              >
-                {isDeletingReaction ? 'Deleting...' : 'Delete Reaction'}
-              </Button>
-            </>
-          }
-        >
-          <p className="text-neutral-600 dark:text-neutral-300">
-            Are you sure you want to delete this specific reaction? This action cannot be undone.
-          </p>
-        </Modal>
-        <Modal
-          isOpen={showDeleteAllReactionsModal}
-          onClose={() => setShowDeleteAllReactionsModal(false)}
-          title="Clear All Reactions"
-          size="sm"
-          footer={
-            <>
-              <Button
-                variant="outline"
-                onClick={() => setShowDeleteAllReactionsModal(false)}
-                disabled={isDeletingAllReactions}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="danger"
-                onClick={handleDeleteAllReactions}
-                disabled={isDeletingAllReactions}
-                isLoading={isDeletingAllReactions}
-              >
-                {isDeletingAllReactions ? 'Clearing...' : 'Clear All'}
-              </Button>
-            </>
-          }
-        >
-          <p className="text-neutral-600 dark:text-neutral-300">
-            Are you sure you want to delete ALL reactions for this message? This action cannot be
-            undone.
-          </p>
-        </Modal>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            leftIcon={<RefreshCw size={16} aria-hidden />}
+            onClick={() => setRefresh(value => value + 1)}
+          >
+            Refresh
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowDeleteConfirmModal(true)}
+            disabled={isDeleting}
+            leftIcon={<Trash2 size={16} aria-hidden />}
+          >
+            Delete message
+          </Button>
+        </div>
+      </div>
 
-        {/* Passcode Edit Modal */}
-        <Modal
-          isOpen={isPasscodeModalOpen}
-          onClose={handleClosePasscodeModal}
-          title="Edit Passcode"
-          size="sm"
-          footer={
-            <>
-              <Button
-                variant="outline"
-                onClick={handleClosePasscodeModal}
-                disabled={isUpdatingPasscode}
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={handleSavePasscode}
-                disabled={isUpdatingPasscode}
-                isLoading={isUpdatingPasscode}
-              >
-                {isUpdatingPasscode ? 'Saving...' : 'Save Passcode'}
-              </Button>
-            </>
-          }
-        >
-          <div>
-            <label
-              htmlFor="passcodeEdit"
-              className="mb-1 block text-sm font-medium text-neutral-700 dark:text-neutral-300"
-            >
-              Passcode
-            </label>
-            <Input
-              type="text"
-              id="passcodeEdit"
-              value={currentPasscodeValue}
-              onChange={e => setCurrentPasscodeValue(e.target.value)}
-              placeholder="Leave empty to remove passcode"
-              className="w-full dark:bg-neutral-700 dark:text-white"
-            />
-            <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-              If set, users will need this passcode to view the message. Leave empty to remove.
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <section className="min-w-0 rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6 dark:border-neutral-700 dark:bg-neutral-850">
+          <h2 className="mb-3 flex items-center gap-2 text-lg font-bold tracking-tight">
+            <MailOpen className="text-primary-600 dark:text-primary-400" size={20} aria-hidden />{' '}
+            Your message
+          </h2>
+          {message.content && (
+            <p className="break-words whitespace-pre-wrap text-lg leading-relaxed text-neutral-800 dark:text-neutral-100">
+              {message.content}
             </p>
-          </div>
-        </Modal>
-
-        {/* Reaction Length Edit Modal */}
-        <Modal
-          isOpen={isReactionLengthModalOpen}
-          onClose={handleCloseReactionLengthModal}
-          title="Edit Reaction Length"
-          size="sm"
-          footer={
-            <>
-              <Button
-                variant="outline"
-                onClick={handleCloseReactionLengthModal}
-                disabled={isUpdatingReactionLength}
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={handleSaveReactionLength}
-                disabled={isUpdatingReactionLength}
-                isLoading={isUpdatingReactionLength}
-              >
-                {isUpdatingReactionLength ? 'Saving...' : 'Save Length'}
-              </Button>
-            </>
-          }
-        >
-          <div>
-            {/* Slider for Reaction Length */}
-            <div>
-              <label
-                htmlFor="reaction_length_modal_slider"
-                className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2"
-              >
-                Reaction Recording Length: {currentReactionLengthValue} seconds
-              </label>
-              <input
-                id="reaction_length_modal_slider"
-                type="range"
-                min="10"
-                max="30"
-                value={currentReactionLengthValue}
-                className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer dark:bg-gray-700 accent-primary-600"
-                onChange={e => setCurrentReactionLengthValue(parseInt(e.target.value, 10))}
+          )}
+          {normalized.moderationStatus === 'pending' ||
+          normalized.moderationStatus === 'rejected' ||
+          normalized.moderationStatus === 'manual_review' ? (
+            <div className="mt-4">
+              <MediaReview
+                key={id}
+                status={normalized.moderationStatus}
+                details={normalized.moderationDetails}
+                requestReview={() => messagesApi.submitForManualReview(id)}
               />
             </div>
-            <p className="mt-3 text-xs text-neutral-500 dark:text-neutral-400">
-              {' '}
-              {/* Adjusted margin for helper text */}
-              Adjust the maximum duration for video reactions (10-30 seconds).
-            </p>
+          ) : normalized.videoUrl || normalized.imageUrl ? (
+            <div className="mt-4">
+              {normalized.videoUrl ? (
+                <VideoPlayer
+                  src={getTransformedCloudinaryUrl(
+                    normalized.videoUrl,
+                    normalized.fileSizeInBytes || 0
+                  )}
+                  poster={normalized.thumbnailUrl}
+                  className="aspect-video w-full"
+                  initialDurationSeconds={message.duration}
+                />
+              ) : (
+                <img
+                  src={getTransformedCloudinaryUrl(
+                    normalized.imageUrl,
+                    normalized.fileSizeInBytes || 0
+                  )}
+                  alt="Message attachment"
+                  className="max-h-[60vh] w-full rounded-xl bg-neutral-50 object-contain dark:bg-neutral-900"
+                />
+              )}
+              {normalized.downloadUrl && (
+                <DownloadLink
+                  url={normalized.downloadUrl}
+                  label={normalized.videoUrl ? 'video' : 'image'}
+                />
+              )}
+            </div>
+          ) : null}
+        </section>
+        <section className="min-w-0 divide-y divide-neutral-200 rounded-2xl border border-neutral-200 bg-white px-5 sm:px-6 dark:divide-neutral-700 dark:border-neutral-700 dark:bg-neutral-850">
+          <div className="py-5">
+            <h2 className="mb-3 text-lg font-bold tracking-tight">Sharing</h2>
+            {message.singleUseOnly && (
+              <p className="text-sm text-neutral-600 dark:text-neutral-300">
+                One-time only. Use Manage links to copy a separate link for each person.
+              </p>
+            )}
+            {!message.singleUseOnly && !message.onetime && normalized.shareableLink && (
+              <LinkActions url={normalized.shareableLink} passcode={message.passcode} />
+            )}
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm">
+                <h3 className="font-semibold">One-time links</h3>
+                {linkStats && (
+                  <p className="text-neutral-600 dark:text-neutral-400">
+                    {linkStats.liveOneTime ?? 0} active · {linkStats.expiredOneTime ?? 0} used
+                  </p>
+                )}
+              </div>
+              <Button variant="outline" size="sm" onClick={() => setIsLinksModalOpen(true)}>
+                Manage links
+              </Button>
+            </div>
           </div>
-        </Modal>
-
-        <LinksModal
-          isOpen={isLinksModalOpen}
-          onClose={handleLinksModalClose}
-          messageId={id!}
-          passcode={message?.passcode ?? null}
-        />
+          <div className="flex items-center justify-between gap-2 py-4 text-sm">
+            <div className="min-w-0">
+              <h3 className="font-semibold">Passcode</h3>
+              {message.passcode ? (
+                <code className="select-all break-all text-neutral-600 dark:text-neutral-300">
+                  {message.passcode}
+                </code>
+              ) : (
+                <span className="text-neutral-600 dark:text-neutral-400">None</span>
+              )}
+            </div>
+            <div className="flex shrink-0">
+              {message.passcode && (
+                <button
+                  className="grid size-10 place-items-center rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-700"
+                  aria-label="Copy passcode"
+                  title="Copy passcode"
+                  onClick={() => copyText(message.passcode!, 'Passcode')}
+                >
+                  <Copy size={16} aria-hidden />
+                </button>
+              )}
+              <button
+                onClick={handleOpenPasscodeModal}
+                className="grid size-10 place-items-center rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-700"
+                aria-label="Edit passcode"
+                title="Edit passcode"
+              >
+                <Pencil size={16} aria-hidden />
+              </button>
+            </div>
+          </div>
+          {typeof normalized.reaction_length === 'number' && (
+            <div className="flex items-center justify-between gap-2 py-4 text-sm">
+              <div>
+                <h3 className="font-semibold">Reaction length</h3>
+                <p className="text-neutral-600 dark:text-neutral-400">
+                  {normalized.reaction_length} seconds
+                </p>
+              </div>
+              <button
+                onClick={handleOpenReactionLengthModal}
+                className="grid size-10 place-items-center rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-700"
+                aria-label="Edit reaction length"
+                title="Edit reaction length"
+              >
+                <Pencil size={16} aria-hidden />
+              </button>
+            </div>
+          )}
+          {showLimits && (
+            <div className="py-4 text-sm">
+              <h3 className="font-semibold">Reaction slots</h3>
+              <p className="text-neutral-600 dark:text-neutral-400">
+                {normalized.max_reactions_allowed ?? 'Unlimited'}
+                {normalized.reactions_used != null && ` · ${normalized.reactions_used} used`}
+                {normalized.reactions_remaining != null &&
+                  ` · ${normalized.reactions_remaining} left`}
+              </p>
+            </div>
+          )}
+        </section>
       </div>
-    </MainLayout>
-  );
-};
 
-export default Message;
+      <section className="mt-8">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-xl font-bold tracking-tight">
+            Reaction activity
+          </h2>
+          {reactions.length > 0 && !isGuestUser && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowDeleteAllReactionsModal(true)}
+              isLoading={isDeletingAllReactions}
+            >
+              Clear all reactions
+            </Button>
+          )}
+        </div>
+        {reactions.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-600 dark:border-neutral-700 dark:text-neutral-300">
+            No reactions yet. Share a link to invite a reaction.
+          </p>
+        ) : (
+          <div className="grid items-start gap-5 md:grid-cols-2">
+            {reactions.map(reaction => (
+              <article
+                key={reaction.id}
+                className="min-w-0 rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5 dark:border-neutral-700 dark:bg-neutral-850"
+              >
+                <div className="mb-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3>
+                      <Link
+                        to={`/reaction/${reaction.id}`}
+                        className="inline-flex max-w-full items-center gap-1.5 font-semibold text-primary-700 hover:underline dark:text-primary-300"
+                      >
+                        <span className="truncate">{reaction.name || 'Reaction details'}</span>
+                        <ArrowUpRight size={16} className="shrink-0" aria-hidden />
+                      </Link>
+                    </h3>
+                    <time
+                      dateTime={reaction.createdAt}
+                      className="block text-sm text-neutral-600 dark:text-neutral-400"
+                    >
+                      {formatDateTime(reaction.createdAt)}
+                    </time>
+                  </div>
+                  {!isGuestUser && (
+                    <button
+                      onClick={() => openDeleteReactionModal(reaction.id)}
+                      disabled={isDeletingReaction}
+                      className="grid size-10 shrink-0 place-items-center rounded-lg text-neutral-500 hover:bg-red-50 hover:text-red-700 dark:text-neutral-400 dark:hover:bg-red-950 dark:hover:text-red-300"
+                      title="Delete reaction"
+                      aria-label="Delete reaction"
+                    >
+                      <Trash2 size={17} aria-hidden />
+                    </button>
+                  )}
+                </div>
+                <ReactionContent reaction={reaction} />
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+      <Modal
+        isOpen={showDeleteConfirmModal}
+        onClose={() => {
+          if (!isDeleting) setShowDeleteConfirmModal(false);
+        }}
+        title="Delete message"
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => setShowDeleteConfirmModal(false)}
+              disabled={isDeleting}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              onClick={handleDeleteMessage}
+              disabled={isDeleting}
+              isLoading={isDeleting}
+            >
+              {isDeleting ? 'Deleting...' : 'Delete message'}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-neutral-600 dark:text-neutral-300">
+          Are you sure you want to delete this message? This action will also delete all associated
+          reactions and cannot be undone.
+        </p>
+      </Modal>
+      <Modal
+        isOpen={showDeleteReactionModal}
+        onClose={() => {
+          if (isDeletingReaction) return;
+          setShowDeleteReactionModal(false);
+          setReactionToDeleteId(null);
+        }}
+        title="Delete reaction"
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setShowDeleteReactionModal(false);
+                setReactionToDeleteId(null);
+              }}
+              disabled={isDeletingReaction}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              onClick={handleDeleteSingleReaction}
+              disabled={isDeletingReaction}
+              isLoading={isDeletingReaction}
+            >
+              {isDeletingReaction ? 'Deleting...' : 'Delete reaction'}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-neutral-600 dark:text-neutral-300">
+          Are you sure you want to delete this specific reaction? This action cannot be undone.
+        </p>
+      </Modal>
+      <Modal
+        isOpen={showDeleteAllReactionsModal}
+        onClose={() => {
+          if (!isDeletingAllReactions) setShowDeleteAllReactionsModal(false);
+        }}
+        title="Clear all reactions"
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => setShowDeleteAllReactionsModal(false)}
+              disabled={isDeletingAllReactions}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              onClick={handleDeleteAllReactions}
+              disabled={isDeletingAllReactions}
+              isLoading={isDeletingAllReactions}
+            >
+              {isDeletingAllReactions ? 'Clearing...' : 'Clear all'}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-neutral-600 dark:text-neutral-300">
+          Are you sure you want to delete ALL reactions for this message? This action cannot be
+          undone.
+        </p>
+      </Modal>
+
+      {/* Passcode Edit Modal */}
+      <Modal
+        isOpen={isPasscodeModalOpen}
+        onClose={() => { if (!isUpdatingPasscode) handleClosePasscodeModal(); }}
+        title="Edit passcode"
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={handleClosePasscodeModal}
+              disabled={isUpdatingPasscode}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleSavePasscode}
+              disabled={isUpdatingPasscode || passcodeTooShort}
+              isLoading={isUpdatingPasscode}
+            >
+              {isUpdatingPasscode ? 'Saving...' : 'Save passcode'}
+            </Button>
+          </>
+        }
+      >
+        <Input
+          type="text"
+          id="passcodeEdit"
+          label="Passcode"
+          value={currentPasscodeValue}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          disabled={isUpdatingPasscode}
+          onChange={event => setCurrentPasscodeValue(event.target.value)}
+          helperText="Use at least 4 characters. Clear the field to remove the passcode."
+          error={passcodeTooShort ? 'Use at least 4 characters or clear the field.' : undefined}
+        />
+      </Modal>
+
+      {/* Reaction Length Edit Modal */}
+      <Modal
+        isOpen={isReactionLengthModalOpen}
+        onClose={() => { if (!isUpdatingReactionLength) handleCloseReactionLengthModal(); }}
+        title="Edit reaction length"
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={handleCloseReactionLengthModal}
+              disabled={isUpdatingReactionLength}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleSaveReactionLength}
+              disabled={isUpdatingReactionLength}
+              isLoading={isUpdatingReactionLength}
+            >
+              {isUpdatingReactionLength ? 'Saving...' : 'Save length'}
+            </Button>
+          </>
+        }
+      >
+        <div>
+          {/* Slider for Reaction Length */}
+          <div>
+            <label
+              htmlFor="reaction_length_modal_slider"
+              className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-2"
+            >
+              Maximum length · {currentReactionLengthValue} seconds
+            </label>
+            <input
+              id="reaction_length_modal_slider"
+              type="range"
+              min="10"
+              max="30"
+              value={currentReactionLengthValue}
+              disabled={isUpdatingReactionLength}
+              aria-valuetext={`${currentReactionLengthValue} seconds`}
+              className="h-6 w-full cursor-pointer accent-primary-600"
+              onChange={e => setCurrentReactionLengthValue(parseInt(e.target.value, 10))}
+            />
+          </div>
+          <p className="mt-3 text-xs text-neutral-500 dark:text-neutral-400">
+            Adjust the maximum duration for video reactions (10-30 seconds).
+          </p>
+        </div>
+      </Modal>
+
+      <LinksModal
+        isOpen={isLinksModalOpen}
+        onClose={handleLinksModalClose}
+        messageId={id}
+        singleUseOnly={message.singleUseOnly}
+        passcode={message.passcode}
+      />
+    </DashboardLayout>
+  );
+}

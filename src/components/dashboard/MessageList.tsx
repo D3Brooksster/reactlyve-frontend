@@ -1,243 +1,160 @@
-import React, { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import toast from 'react-hot-toast';
-import { CopyIcon } from 'lucide-react';
-import { MessageWithReactions } from '../../types/message';
-import { formatDate, formatRelativeTime, truncateString } from '../../utils/formatters';
-import { classNames } from '../../utils/classNames';
-import Button from '../common/Button';
-import Card from '../common/Card';
-import { normalizeMessage } from '@/utils/normalizeKeys';
-import type { Reaction } from '../../types/reaction';
+import {
+  ArrowUpRight,
+  Copy,
+  Image,
+  Link2,
+  LockKeyhole,
+  MailOpen,
+  MessageCircle,
+  Plus,
+  Trash2,
+  Video,
+} from 'lucide-react';
+import type { MessageWithReactions } from '../../types/message';
+import { formatDate } from '../../utils/formatters';
+import { normalizeMessage } from '../../utils/normalizeKeys';
+import LoadingSpinner from '../common/LoadingSpinner';
 import LinksModal from './LinksModal';
+import { MessageDelivery } from './DeliveryStatus';
+import { copyText } from './clipboard';
 
 interface MessageListProps {
   messages: MessageWithReactions[];
-  onDeleteMessage?: (messageId: string) => void;
-  onViewMessage?: (id: string) => void;
-  onViewReaction?: (reactionId: string) => void;
-  loading?: boolean;
-  className?: string;
+  onDeleteMessage: (message: MessageWithReactions) => void;
+  loading: boolean;
+  onLinksChanged: () => void;
 }
 
-const MessageList: React.FC<MessageListProps> = ({
+export default function MessageList({
   messages,
   onDeleteMessage,
-  onViewMessage,
-  onViewReaction,
-  loading = false,
-  className,
-}) => {
-  const [linksModalInfo, setLinksModalInfo] = useState<{ id: string; passcode?: string | null } | null>(null);
-  const normalizedMessages = useMemo(() => {
-    return messages.map(normalizeMessage);
-  }, [messages]);
-  const handleCopyLink = async (link: string | undefined) => {
-    if (!link) {
-      toast.error('Shareable link is not available');
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(link);
-      toast.success('Link copied to clipboard');
-    } catch (err) {
-      console.error('Failed to copy link:', err);
-      toast.error('Failed to copy link');
-    }
-  };
+  loading,
+  onLinksChanged,
+}: MessageListProps) {
+  const [managing, setManaging] = useState<MessageWithReactions | null>(null);
 
-  const openLinksModal = (id: string, passcode?: string | null) => {
-    setLinksModalInfo({ id, passcode });
-  };
-
-  const closeLinksModal = () => setLinksModalInfo(null);
-
-  if (!loading && messages.length === 0) {
+  if (loading) {
     return (
-      <div className={classNames('text-center', className || '')}>
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          className="mx-auto h-12 w-12 text-neutral-400 dark:text-neutral-500"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth={1.5}
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"
-          />
-        </svg>
-        <h3 className="mt-2 text-lg font-medium text-neutral-900 dark:text-white">
-          No messages yet
-        </h3>
-        <p className="mt-1 text-neutral-500 dark:text-neutral-400">
-          Create your first surprise message to get started.
-        </p>
-        <div className="mt-4">
-          <Link
-            to="/create"
-            className="inline-flex items-center rounded-md bg-primary-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 dark:bg-primary-700 dark:hover:bg-primary-600"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              className="-ml-1 mr-2 h-5 w-5"
-              viewBox="0 0 20 20"
-              fill="currentColor"
-            >
-              <path
-                fillRule="evenodd"
-                d="M10 5a1 1 0 011 1v3h3a1 1 0 110 2h-3v3a1 1 0 11-2 0v-3H6a1 1 0 110-2h3V6a1 1 0 011-1z"
-                clipRule="evenodd"
-              />
-            </svg>
-            Create Message
-          </Link>
-        </div>
+      <div role="status" className="flex justify-center py-16">
+        <LoadingSpinner />
+        <span className="sr-only">Loading messages</span>
       </div>
     );
   }
 
-  if (loading) {
+  if (!messages.length) {
     return (
-      <div className={classNames('flex justify-center py-8', className || '')}>
-        <div className="h-12 w-12 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
+      <div className="rounded-2xl border border-neutral-200 bg-white px-5 py-16 text-center dark:border-neutral-700 dark:bg-neutral-850">
+        <MailOpen
+          className="mx-auto mb-5 -rotate-6 text-primary-600 dark:text-primary-400"
+          strokeWidth={1.6}
+          size={56}
+          aria-hidden
+        />
+        <h2 className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-white">
+          No messages yet
+        </h2>
+        <p className="mx-auto mt-2 max-w-sm text-neutral-600 dark:text-neutral-300">
+          Create a surprise and share the link. You’ll find your messages and any reactions here.
+        </p>
+        <Link to="/create" className="btn btn-primary mt-6">
+          <Plus size={18} aria-hidden />
+          Create a message
+        </Link>
       </div>
     );
   }
 
   return (
-    <div className={className}>
-      <div className="space-y-4">
-        {normalizedMessages.map((message) => (
-          <Card
-            key={message.id}
-            className="transition-shadow hover:shadow-md"
-            hoverable
-          >
-            {/* Main container for content and buttons: stacks on mobile (default), row on sm+ */}
-            <div className="flex flex-col items-start sm:flex-row sm:items-start sm:justify-between">
-              <div className="flex-1 pr-0 w-full sm:pr-4 sm:w-auto"> {/* Content: full width on mobile, auto on sm+ */}
-                <div className="flex items-center">
-                  <h3 className="text-lg font-medium text-neutral-900 dark:text-white">
-                    {truncateString(message.content, 60)}
+    <>
+      <h2 className="mb-3 text-xl font-bold tracking-tight text-neutral-900 dark:text-white">
+        Your messages
+      </h2>
+      <ul className="divide-y divide-neutral-200 rounded-2xl border border-neutral-200 bg-white dark:divide-neutral-700 dark:border-neutral-700 dark:bg-neutral-850">
+        {messages.map(raw => {
+          const message: MessageWithReactions = normalizeMessage(raw);
+          const reusableLink = message.singleUseOnly || message.onetime ? null : message.shareableLink;
+          const Icon = message.videoUrl ? Video : message.imageUrl ? Image : MessageCircle;
+          const title =
+            message.content?.trim() ||
+            (message.videoUrl ? 'Video message' : message.imageUrl ? 'Photo message' : 'Message');
+          return (
+            <li
+              key={message.id}
+              className="flex flex-col gap-3 p-4 sm:px-6 md:flex-row md:items-center md:gap-6 md:py-5"
+            >
+              <Link
+                to={`/message/${message.id}`}
+                className="group flex min-w-0 flex-1 items-center gap-3 rounded-lg sm:gap-4"
+              >
+                <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary-50 text-primary-600 dark:bg-primary-900/30 dark:text-primary-300">
+                  <Icon size={21} aria-hidden />
+                </span>
+                <div className="min-w-0">
+                  <h3 className="flex items-center gap-1.5 font-semibold text-neutral-900 group-hover:text-primary-600 dark:text-white dark:group-hover:text-primary-400">
+                    <span className="truncate">{title}</span>
+                    <ArrowUpRight
+                      className="shrink-0 text-neutral-500 dark:text-neutral-400"
+                      size={16}
+                      aria-hidden
+                    />
                   </h3>
-                  {message.hasPasscode && (
-                    <span className="ml-2 inline-flex items-center rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-900/30 dark:text-blue-400">
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        className="mr-1 h-3 w-3"
-                        viewBox="0 0 20 20"
-                        fill="currentColor"
-                      >
-                        <path
-                          fillRule="evenodd"
-                          d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z"
-                          clipRule="evenodd"
-                        />
-                      </svg>
-                      Protected
-                    </span>
-                  )}
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-600 sm:text-sm dark:text-neutral-400">
+                    <time dateTime={message.createdAt}>{formatDate(message.createdAt)}</time>
+                    {message.singleUseOnly && <span>One-time only</span>}
+                    {(message.hasPasscode || message.passcode || message.requiresPasscode) && (
+                      <span className="inline-flex items-center gap-1">
+                        <LockKeyhole size={13} aria-hidden /> Protected
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-2 flex">
+                    <MessageDelivery message={message} />
+                  </div>
                 </div>
-
-                <div className="mt-1 flex items-center text-sm text-neutral-500 dark:text-neutral-400">
-                  <span className="cursor-help" title={formatDate(message.createdAt)}>
-                    {formatRelativeTime(message.createdAt)}
-                  </span>
-                </div>
-                {Array.isArray(message.reactions) && message.reactions.length > 0 && (
-                <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400">
-                {message.reactions.length} reaction{message.reactions.length > 1 ? 's' : ''}
-                </p>
-              )}
+              </Link>
+              <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+                {reusableLink && (
+                  <button
+                    onClick={() => copyText(reusableLink, 'Link')}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-primary-700 hover:bg-primary-50 sm:px-3 dark:text-primary-300 dark:hover:bg-primary-900/30"
+                  >
+                    <Copy size={16} aria-hidden /> Copy link
+                  </button>
+                )}
+                <button
+                  onClick={() => setManaging(message)}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 hover:bg-neutral-100 sm:px-3 dark:hover:bg-neutral-700"
+                >
+                  <Link2 size={17} aria-hidden /> Manage links
+                </button>
+                <button
+                  className="ml-auto grid size-10 place-items-center rounded-lg text-neutral-500 hover:bg-red-50 hover:text-red-700 dark:text-neutral-400 dark:hover:bg-red-950 dark:hover:text-red-300"
+                  title="Delete message"
+                  aria-label={`Delete message “${title.slice(0, 60)}”`}
+                  onClick={() => onDeleteMessage(message)}
+                >
+                  <Trash2 size={17} aria-hidden />
+                </button>
               </div>
-
-              {/* Container for View/Delete buttons: vertical column on mobile, row on sm+ */}
-              <div className="flex flex-col space-y-2 mt-3 w-full sm:flex-row sm:space-y-0 sm:space-x-2 sm:mt-0 sm:w-auto">
-                {onViewMessage && (
-                  <Button
-                    onClick={() => onViewMessage(message.id)}
-                    target="_blank"
-                    variant="outline"
-                    size="sm"
-                    className="py-2.5 w-full sm:w-auto" // Full width on mobile, auto on sm+
-                    leftIcon={
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        className="h-4 w-4"
-                        viewBox="0 0 20 20"
-                        fill="currentColor"
-                      >
-                        <path d="M11 3a1 1 0 100 2h2.586l-6.293 6.293a1 1 0 101.414 1.414L15 6.414V9a1 1 0 102 0V4a1 1 0 00-1-1h-5z" />
-                        <path d="M5 5a2 2 0 00-2 2v8a2 2 0 002 2h8a2 2 0 002-2v-3a1 1 0 10-2 0v3H5V7h3a1 1 0 000-2H5z" />
-                      </svg>
-                    }
-                  >
-                    View
-                  </Button>
-                )}
-                {message.shareableLink && (
-                  <Button
-                    onClick={() => handleCopyLink(message.shareableLink)}
-                    variant="outline"
-                    size="sm"
-                    className="py-2.5 w-full sm:w-auto"
-                    leftIcon={<CopyIcon className="h-4 w-4" />}
-                  >
-                    Copy Link
-                  </Button>
-                )}
-                {message.id && (
-                  <Button
-                    onClick={() => openLinksModal(message.id, message.passcode)}
-                    variant="outline"
-                    size="sm"
-                    className="py-2.5 w-full sm:w-auto"
-                  >
-                    Manage Links
-                  </Button>
-                )}
-                {onDeleteMessage && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="py-2.5 w-full sm:w-auto" // Full width on mobile, auto on sm+
-                    onClick={() => onDeleteMessage(message.id)}
-                    leftIcon={
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        className="h-4 w-4"
-                        viewBox="0 0 20 20"
-                        fill="currentColor"
-                      >
-                        <path
-                          fillRule="evenodd"
-                          d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z"
-                          clipRule="evenodd"
-                        />
-                      </svg>
-                    }
-                  >
-                    Delete
-                  </Button>
-                )}
-              </div>
-            </div>
-          </Card>
-        ))}
-      </div>
-      {linksModalInfo && (
+            </li>
+          );
+        })}
+      </ul>
+      {managing && (
         <LinksModal
-          isOpen={!!linksModalInfo}
-          onClose={closeLinksModal}
-          messageId={linksModalInfo.id}
-          passcode={linksModalInfo.passcode || undefined}
+          isOpen
+          onClose={changed => {
+            setManaging(null);
+            if (changed) onLinksChanged();
+          }}
+          messageId={managing.id}
+          singleUseOnly={managing.singleUseOnly}
+          passcode={managing.passcode}
         />
       )}
-    </div>
+    </>
   );
-};
-
-export default MessageList;
+}

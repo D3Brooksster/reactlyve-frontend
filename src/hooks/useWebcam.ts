@@ -26,12 +26,15 @@ const useWebcam = (options: UseWebcamOptions = {}): UseWebcamReturn => {
   const [error, setError] = useState<Error | null>(null);
   const [permissionState, setPermissionState] = useState<PermissionState | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const requestId = useRef(0);
   const permissionListenersRef = useRef<{
     cam?: { obj: PermissionStatus; lis: () => void };
     mic?: { obj: PermissionStatus; lis: () => void };
   } | null>(null);
 
   const checkPermission = useCallback(async () => {
+    const request = requestId.current;
     try {
       if (navigator.permissions?.query) {
         const camPermission = await navigator.permissions.query({
@@ -40,6 +43,7 @@ const useWebcam = (options: UseWebcamOptions = {}): UseWebcamReturn => {
         const micPermission = await navigator.permissions.query({
           name: 'microphone' as PermissionName,
         });
+        if (request !== requestId.current) return;
 
         // Define listener functions
         const updateCombinedPermissionState = () => {
@@ -89,6 +93,19 @@ const useWebcam = (options: UseWebcamOptions = {}): UseWebcamReturn => {
     }
   }, [setPermissionState]); // setPermissionState is stable, but good to list if directly used like this.
 
+  const stopWebcam = useCallback(() => {
+    requestId.current++;
+    streamRef.current?.getTracks().forEach(track => track.stop());
+    streamRef.current = null;
+    setStream(null);
+    setIsLoading(false);
+
+    if (videoRef.current?.srcObject) {
+      videoRef.current.srcObject = null;
+      videoRef.current.pause();
+    }
+  }, []);
+
   useEffect(() => {
     checkPermission();
 
@@ -109,19 +126,22 @@ const useWebcam = (options: UseWebcamOptions = {}): UseWebcamReturn => {
       }
       permissionListenersRef.current = null;
     };
-  }, [checkPermission]);
+  }, [checkPermission, stopWebcam]);
 
   const withTimeout = async <T>(promise: Promise<T>, ms: number): Promise<T> => {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     const timer = new Promise<never>((_, reject) => {
       timeout = setTimeout(() => reject(new Error('Operation timed out')), ms);
     });
-    const result = await Promise.race([promise, timer]);
-    if (timeout) clearTimeout(timeout);
-    return result as T;
+    try {
+      return await Promise.race([promise, timer]);
+    } finally {
+      clearTimeout(timeout);
+    }
   };
 
   const startWebcam = useCallback(async () => {
+    const request = ++requestId.current;
     setIsLoading(true);
     setError(null);
 
@@ -133,12 +153,22 @@ const useWebcam = (options: UseWebcamOptions = {}): UseWebcamReturn => {
     }
 
     try {
-      const mediaStream = await withTimeout(
-        navigator.mediaDevices.getUserMedia(constraints),
-        10000
-      );
+      // Browsers cannot cancel an outstanding permission prompt. If the user
+      // answers after a timeout, cancellation or unmount, release both devices.
+      const pending = navigator.mediaDevices.getUserMedia(constraints);
+      const mediaStream = await withTimeout(pending, 10000).catch(error => {
+        void pending.then(late => late.getTracks().forEach(track => track.stop()), () => {});
+        throw error;
+      });
+      if (request !== requestId.current) {
+        mediaStream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      streamRef.current?.getTracks().forEach(track => track.stop());
+      streamRef.current = mediaStream;
       setStream(mediaStream);
       await checkPermission();
+      if (request !== requestId.current) return;
 
       if (video && videoRef.current) {
         videoRef.current.srcObject = mediaStream;
@@ -154,6 +184,7 @@ const useWebcam = (options: UseWebcamOptions = {}): UseWebcamReturn => {
           }
         });
 
+        if (request !== requestId.current) return;
         try {
           await videoRef.current.play().catch(err => {
             console.warn('Autoplay blocked or playback failed:', err);
@@ -163,31 +194,13 @@ const useWebcam = (options: UseWebcamOptions = {}): UseWebcamReturn => {
         }
       }
     } catch (err) {
+      if (request !== requestId.current) return;
       setError(new Error('Could not access webcam: ' + err));
       throw err;
     } finally {
-      setIsLoading(false);
+      if (request === requestId.current) setIsLoading(false);
     }
-  }, [facingMode, width, height, audio, checkPermission]); // checkPermission is a dependency of startWebcam
-
-  const stopWebcam = useCallback(() => {
-    if (stream) {
-      const tracks = stream.getTracks();
-      tracks.forEach(track => {
-        track.stop();
-      });
-      setStream(null);
-    }
-
-    if (video && videoRef.current) {
-      videoRef.current.srcObject = null;
-      try {
-        videoRef.current.pause();
-      } catch (e) {
-        console.warn('[useWebcam] Error pausing videoRef:', e);
-      }
-    }
-  }, [stream, videoRef]);
+  }, [facingMode, width, height, audio, video, checkPermission]);
 
   return {
     stream,
