@@ -242,6 +242,7 @@ import PasscodeCreator from './PasscodeCreator';
 import LinkGenerator from './LinkGenerator';
 import { showToast } from '../common/ErrorToast';
 import type { MessageLink } from '../../types/message';
+import { v4 as uuidv4 } from 'uuid';
 
 // Form validation schema
 const messageSchema = z.object({
@@ -276,6 +277,7 @@ interface CreatedMessage {
   shareableLink: string;
   requested: number;
   created: number;
+  pendingKeys: string[];
   links: MessageLink[];
   listUnavailable: boolean;
 }
@@ -297,7 +299,7 @@ async function refreshLinks(result: CreatedMessage): Promise<CreatedMessage> {
     }
     const links = Array.from(byId.values());
     // A timed-out POST may have succeeded. Count confirmed links before retrying.
-    const created = Math.max(result.created, Math.min(links.length, result.requested));
+    const created = Math.max(result.created, links.length);
     return { ...result, links, created, listUnavailable: links.length < created };
   } catch {
     return { ...result, listUnavailable: true };
@@ -306,16 +308,18 @@ async function refreshLinks(result: CreatedMessage): Promise<CreatedMessage> {
 
 async function createMissingLinks(result: CreatedMessage): Promise<CreatedMessage> {
   if (!result.id || !result.requested) return result;
-  let created = result.created;
-  for (let i = result.created; i < result.requested; i++) {
+  const pendingKeys: string[] = [];
+  for (const key of result.pendingKeys) {
     try {
-      const response = await messageLinksApi.create(result.id, true);
-      if (response.data?.success !== false) created++;
+      const response = await messageLinksApi.create(result.id, true, key);
+      if (response.data?.success === false) pendingKeys.push(key);
     } catch {
-      // Continue the batch. The result screen reports exactly how many are missing.
+      // The original write may still commit. Always replay its key, even after a fresh list.
+      pendingKeys.push(key);
     }
   }
-  return refreshLinks({ ...result, created });
+  const created = Math.max(result.created, result.requested - pendingKeys.length);
+  return refreshLinks({ ...result, pendingKeys, created });
 }
 
 const MessageForm: React.FC<MessageFormProps> = ({ className }) => {
@@ -426,21 +430,25 @@ const MessageForm: React.FC<MessageFormProps> = ({ className }) => {
         return;
       }
       const { id, shareableLink } = response.data;
-      const result = await createMissingLinks({
+      const requested = data.createOneTimeLink ? data.oneTimeLinkCount : 0;
+      const message: CreatedMessage = {
         id: id || '',
         shareableLink: shareableLink || '',
-        requested: data.createOneTimeLink ? data.oneTimeLinkCount : 0,
+        requested,
         created: 0,
+        pendingKeys: Array.from({ length: requested }, () => uuidv4()),
         links: [],
         listUnavailable: false,
-      });
+      };
+      setCreatedMessage(message);
+      const result = await createMissingLinks(message);
       setCreatedMessage(result);
 
       if (!shareableLink) {
         showToast({ message: 'Message created without a shareable link. Check your dashboard.', type: 'warning' });
-      } else if (result.created < result.requested || result.listUnavailable) {
+      } else if (result.created !== result.requested || result.listUnavailable) {
         showToast({
-          message: `Message created. ${result.created} of ${result.requested} one-time links confirmed.`,
+          message: `Message created. ${result.created} one-time links confirmed. You requested ${result.requested}.`,
           type: 'warning',
         });
       } else {

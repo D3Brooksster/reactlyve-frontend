@@ -96,8 +96,8 @@ export const messagesApi = {
 };
 
 export const messageLinksApi = {
-  create: (messageId: string, onetime?: boolean) =>
-    api.post(`/messages/${messageId}/links`, { onetime }),
+  create: (messageId: string, onetime?: boolean, idempotencyKey?: string) =>
+    api.post(`/messages/${messageId}/links`, { onetime, idempotencyKey }),
   list: (messageId: string) => api.get(`/messages/${messageId}/links`),
   delete: (linkId: string) => api.delete(`/messages/links/${linkId}`),
 };

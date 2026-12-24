@@ -36,6 +36,8 @@ const LinkGenerator: React.FC<LinkGeneratorProps> = ({
   const [copied, setCopied] = useState(false);
   const passcodeInputRef = useRef<HTMLInputElement>(null);
   const incomplete = created < requested || listUnavailable;
+  const extraLinks = created > requested;
+  const needsAttention = !isRetrying && (incomplete || extraLinks);
 
   // Copy link to clipboard
   const handleCopyLink = async () => {
@@ -164,7 +166,7 @@ Passcode: ${passcode}
           </svg>
         </div>
         <h2 className="mt-3 text-xl font-semibold text-neutral-900 dark:text-white">
-          {shareableLink && !incomplete ? 'Message Created Successfully!' : 'Message created'}
+          {shareableLink && !isRetrying && !needsAttention ? 'Message Created Successfully!' : 'Message created'}
         </h2>
         <p className="mt-1 text-neutral-600 dark:text-neutral-300">
           {shareableLink
@@ -175,11 +177,15 @@ Passcode: ${passcode}
 
       {requested > 0 && (
         <div
-          role={incomplete ? 'alert' : 'status'}
-          className={incomplete ? 'rounded bg-yellow-100 p-4 text-yellow-900' : 'text-center dark:text-white'}
+          role={needsAttention ? 'alert' : 'status'}
+          className={needsAttention ? 'rounded bg-yellow-100 p-4 text-yellow-900' : 'text-center dark:text-white'}
         >
-          <p>{created} of {requested} one-time links created.</p>
-          {listUnavailable && <p>We couldn’t load all your links. Refresh the list before retrying.</p>}
+          {!isRetrying && (extraLinks ? (
+            <p>Found {created} one-time links. You requested {requested}. Review them in your dashboard.</p>
+          ) : (
+            <p>{created} of {requested} one-time links created.</p>
+          ))}
+          {!isRetrying && listUnavailable && <p>We couldn’t load all your links. Refresh the list before retrying.</p>}
           {incomplete && (onRetry ? (
             <Button type="button" className="mt-2" onClick={onRetry} disabled={isRetrying}>
               {isRetrying ? 'Checking links…' : listUnavailable ? 'Refresh links' : 'Retry missing links'}

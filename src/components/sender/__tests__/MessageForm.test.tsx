@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { messagesApi, messageLinksApi } from '../../../services/api';
 import { showToast } from '../../common/ErrorToast';
 import MessageForm from '../MessageForm';
@@ -16,7 +16,7 @@ const links = (count: number) => ({
   data: { links: Array.from({ length: count }, (_, i) => ({ id: 'link-' + i, onetime: true })) },
 });
 
-beforeEach(() => { jest.clearAllMocks(); });
+beforeEach(() => { jest.resetAllMocks(); });
 
 async function fillAndSubmit() {
   render(<MessageForm />);
@@ -93,7 +93,70 @@ it('reports a partial batch and retries only its missing link on the same messag
   expect(screen.queryByText('Retry missing links')).not.toBeInTheDocument();
   expect(messagesApi.createWithFormData).toHaveBeenCalledTimes(1);
   expect(messageLinksApi.create).toHaveBeenCalledTimes(4);
-  expect(messageLinksApi.create).toHaveBeenLastCalledWith('message', true);
+  const calls = (messageLinksApi.create as jest.Mock).mock.calls;
+  expect(calls[3]).toEqual(['message', true, calls[1][2]]);
+  expect(calls[1][2]).toEqual(expect.any(String));
+});
+
+it('deduplicates the original POST even if it commits after the retry refresh', async () => {
+  (messagesApi.createWithFormData as jest.Mock).mockResolvedValue({
+    data: { id: 'message', shareableLink: 'https://example.com/view/message' },
+  });
+  const stored = new Set<string>();
+  let completeOriginal!: () => void;
+  const create = messageLinksApi.create as jest.Mock;
+  create.mockImplementation(async (_id, _onetime, key = 'unkeyed-' + create.mock.calls.length) => {
+    if (create.mock.calls.length === 2) {
+      completeOriginal = () => stored.add(key);
+      throw new Error('timeout');
+    }
+    stored.add(key);
+    return { data: { id: key } };
+  });
+  (messageLinksApi.list as jest.Mock).mockImplementation(async () => ({
+    data: { links: Array.from(stored, id => ({ id, onetime: true })) },
+  }));
+  await fillAndSubmit();
+  fireEvent.click(await screen.findByText('Retry missing links'));
+  await screen.findByText('3 of 3 one-time links created.');
+  expect(messageLinksApi.list).toHaveBeenCalledTimes(3);
+  completeOriginal();
+  expect(stored.size).toBe(3);
+  expect(create.mock.calls[3][2]).toBe(create.mock.calls[1][2]);
+});
+
+it('reports all distinct links if the list contains more than the requested count', async () => {
+  (messagesApi.createWithFormData as jest.Mock).mockResolvedValue({
+    data: { id: 'message', shareableLink: 'https://example.com/view/message' },
+  });
+  (messageLinksApi.create as jest.Mock).mockResolvedValue({ data: {} });
+  (messageLinksApi.list as jest.Mock).mockResolvedValue(links(4));
+  await fillAndSubmit();
+  expect(await screen.findByRole('alert')).toHaveTextContent('4 one-time links');
+  expect(screen.getAllByRole('listitem')).toHaveLength(4);
+  expect(screen.queryByText('Retry missing links')).not.toBeInTheDocument();
+});
+
+it('lets the sender copy the primary URL while optional links are still loading', async () => {
+  const shareableLink = 'https://example.com/view/message';
+  (messagesApi.createWithFormData as jest.Mock).mockResolvedValue({ data: { id: 'message', shareableLink } });
+  (messageLinksApi.create as jest.Mock).mockResolvedValue({ data: {} });
+  let finish!: () => void;
+  (messageLinksApi.list as jest.Mock).mockReturnValue(new Promise(resolve => {
+    finish = () => resolve(links(3));
+  }));
+  const writeText = jest.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  await fillAndSubmit();
+  await waitFor(() => expect(messageLinksApi.list).toHaveBeenCalled());
+  expect(screen.getByLabelText('Shareable Link')).toHaveValue(shareableLink);
+  expect(screen.getByRole('status')).toHaveTextContent('Checking links');
+  expect(screen.getByRole('button', { name: /checking links/i })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Copy Link' }));
+  expect(writeText).toHaveBeenCalledWith(shareableLink);
+  await act(async () => finish());
+  await screen.findByText('3 of 3 one-time links created.');
+  expect(messagesApi.createWithFormData).toHaveBeenCalledTimes(1);
 });
 
 it('checks for a lost acknowledgement and avoids a duplicate when the list was unavailable', async () => {

@@ -1,13 +1,15 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import App from './App';
 import './styles/globals.css';
 import { Toaster } from 'react-hot-toast';
 
-ReactDOM.createRoot(document.querySelector('.app-container') as HTMLElement).render(
-  <React.StrictMode>
-    <BrowserRouter>
+// React Router's navigation blocker requires a data router.
+const router = createBrowserRouter([{
+  path: '*',
+  element: (
+    <>
       <App />
       <Toaster 
         position="top-right"
@@ -31,6 +33,12 @@ ReactDOM.createRoot(document.querySelector('.app-container') as HTMLElement).ren
           },
         }}
       />
-    </BrowserRouter>
+    </>
+  ),
+}]);
+
+ReactDOM.createRoot(document.querySelector('.app-container') as HTMLElement).render(
+  <React.StrictMode>
+    <RouterProvider router={router} />
   </React.StrictMode>
 );

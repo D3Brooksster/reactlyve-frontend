@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { Link } from 'react-router-dom'; // Import Link
+import { Link, unstable_usePrompt as usePrompt } from 'react-router-dom';
 import { AxiosError } from 'axios';
 import WebcamRecorder from './WebcamRecorder';
 import PermissionRequest from './PermissionRequest';
@@ -41,6 +41,7 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
   const [reactionId, setReactionId] = useState<string | null>(null);
   const [recipientName, setRecipientName] = useState<string>('');
   const [mediaError, setMediaError] = useState(false);
+  const [readyMediaUrl, setReadyMediaUrl] = useState('');
   const [mediaRetryCount, setMediaRetryCount] = useState(0);
   const [pendingReaction, setPendingReaction] = useState<PendingReaction | null>(null);
   const uploadInFlight = useRef(false);
@@ -82,6 +83,9 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
     const separator = requestUrl.includes('?') ? '&' : '?';
     return `${requestUrl}${separator}retry=${mediaRetryCount}${url.slice(requestUrl.length)}`;
   }, [originalUrl, normalizedMessage.fileSizeInBytes, mediaRetryCount]);
+  const hasAttachment = mediaType === 'image' || mediaType === 'video';
+  const waitingForMedia = hasAttachment && !!mediaUrl && readyMediaUrl !== mediaUrl && !mediaError;
+  const mediaUnavailable = hasAttachment && (!mediaUrl || mediaError || waitingForMedia);
 
   const [sessionId] = useState(() => {
     const id = uuidv4();
@@ -103,10 +107,23 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
 
     const media = preloadRef.current ?? (mediaType === 'image' ? new Image() : document.createElement('video'));
     preloadRef.current = media;
-    if (media instanceof HTMLVideoElement) media.preload = 'auto';
+    const timeout = window.setTimeout(() => setMediaError(true), 30000);
+    const ready = () => {
+      window.clearTimeout(timeout);
+      setReadyMediaUrl(mediaUrl);
+    };
+    if (media instanceof HTMLVideoElement) {
+      media.preload = 'auto';
+      media.oncanplay = ready;
+    } else {
+      media.onload = ready;
+    }
     media.onerror = () => setMediaError(true);
     if (media.getAttribute('src') !== mediaUrl) media.src = mediaUrl;
     return () => {
+      window.clearTimeout(timeout);
+      media.onload = null;
+      media.oncanplay = null;
       media.onerror = null;
     };
   }, [mediaUrl, mediaType, passcodeVerified, countdownComplete, mediaError]);
@@ -117,6 +134,11 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
     setMediaRetryCount(mediaRetryCount + 1);
     setMediaError(false);
   };
+
+  usePrompt({
+    when: pendingReaction !== null,
+    message: 'Your reaction upload is unconfirmed. Leave this page and lose the recording?',
+  });
 
   useEffect(() => {
     if (!pendingReaction) return;
@@ -196,7 +218,7 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
   };
 
   const handleStartReaction = async () => {
-    if (isStarting || isNameSubmitted) return;
+    if (isStarting || isNameSubmitted || mediaUnavailable) return;
     if (!recipientName.trim()) {
       setPermissionError('Please enter your name to start the reaction.');
       return;
@@ -548,11 +570,13 @@ const MessageViewer: React.FC<MessageViewerProps> = ({
             )}
             <button
               onClick={handleStartReaction}
-              disabled={!recipientName.trim() || isStarting || isNameSubmitted}
+              disabled={!recipientName.trim() || isStarting || isNameSubmitted || mediaUnavailable}
               className="btn btn-primary w-full mt-2"
             >
               Start Reaction
             </button>
+            {waitingForMedia && <p role="status" className="mt-2 text-center">Loading the {mediaType}…</p>}
+            {hasAttachment && !mediaUrl && <p role="alert" className="mt-2 text-center">The {mediaType} is unavailable.</p>}
             <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400 text-center">
               By continuing, you are accepting the{' '}
               <Link to="/terms" className="underline hover:text-primary-600">
