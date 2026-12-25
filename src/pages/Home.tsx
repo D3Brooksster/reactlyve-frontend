@@ -14,6 +14,8 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import MainLayout from '../layouts/MainLayout';
 import Modal from '../components/common/Modal';
+import { OccasionShowcase } from '../marketing/OccasionGrid';
+import { plans } from '../marketing/plans';
 import './Home.css';
 
 const steps = [
@@ -41,6 +43,10 @@ const steps = [
 ];
 
 const questions = [
+  [
+    'Is Reactlyve free?',
+    'Yes. New senders can create three messages and receive up to nine reactions, with a maximum of three per message. Recipients never need to pay.',
+  ],
   [
     'Does the recipient need an account?',
     'No. They open your link in a browser on a phone or computer with a camera and microphone. Only the sender needs to sign in.',
@@ -182,13 +188,17 @@ export default function Home() {
                   <path d="M4 17Q104 -9 276 11Q279 12 274 15Q150 6 8 22Q0 22 4 17" fill="#ffb833" />
                 </svg>
               </span>
+              <br />
+              Keep the memory.
             </h1>
             <p className="hero-lead">
-              Send a note, photo or video and watch the moment they open it, even from miles away.
+              Even when you can’t be there. Send a birthday wish, reveal a gift or tell them you’re
+              coming home. Watch their first reaction whenever you like.
             </p>
             <div className="hero-actions">
               <Link to={createLink} className="btn btn-primary">
-                <Send size={19} aria-hidden="true" /> Create a message
+                <Send size={19} aria-hidden="true" />{' '}
+                {user ? 'Create a surprise' : 'Start for free'}
               </Link>
               {user ? (
                 <Link to="/dashboard" className="btn btn-outline">
@@ -201,13 +211,15 @@ export default function Home() {
               )}
             </div>
             <p className="mt-5 flex items-center justify-center gap-2 text-sm font-medium text-neutral-600 md:justify-start dark:text-neutral-300">
-              <ShieldCheck size={17} aria-hidden="true" /> Recording always requires consent.
+              <ShieldCheck size={17} aria-hidden="true" /> They choose whether to record. No account
+              needed to react.
             </p>
           </div>
           <ReactionPhotos />
         </div>
       </section>
-      <section id="how-it-works" className="bg-white py-14 sm:py-16 dark:bg-neutral-850">
+      <OccasionShowcase />
+      <section id="how-it-works" className="py-14 sm:py-16">
         <div className="page-width text-center">
           <h2 className="home-heading">How it works</h2>
           <ol className="mx-auto mt-10 grid max-w-[1080px] gap-9 md:grid-cols-3 md:gap-8">
@@ -217,7 +229,7 @@ export default function Home() {
                   className={`relative mx-auto grid size-[4.5rem] place-items-center rounded-[1.6rem] ${color}`}
                 >
                   <Icon size={33} aria-hidden="true" strokeWidth={1.9} />
-                  <span className="absolute -top-1.5 -right-1.5 grid size-6 place-items-center rounded-full bg-neutral-900 text-xs font-bold text-white ring-[3px] ring-white dark:bg-neutral-700 dark:ring-neutral-850">
+                  <span className="absolute -top-1.5 -right-1.5 grid size-6 place-items-center rounded-full bg-neutral-900 text-xs font-bold text-white ring-[3px] ring-neutral-50 dark:bg-neutral-700 dark:ring-neutral-900">
                     {index + 1}
                   </span>
                 </div>
@@ -242,6 +254,32 @@ export default function Home() {
               </li>
             ))}
           </ol>
+        </div>
+      </section>
+      <section className="bg-white py-14 sm:py-16 dark:bg-neutral-850">
+        <div className="page-width text-center">
+          <h2 className="home-heading">Your first three surprises are free</h2>
+          <p className="mt-4 text-neutral-600 dark:text-neutral-300">
+            Get up to three reactions per message. Explore our proposed paid plans for bigger
+            occasions.
+          </p>
+          <ul className="mx-auto my-8 grid max-w-4xl grid-cols-2 gap-y-6 sm:grid-cols-4">
+            {plans.map(plan => (
+              <li
+                key={plan.name}
+                className="border-neutral-200 px-1 even:border-l sm:not-first:border-l dark:border-neutral-700"
+              >
+                <h3 className="font-bold">{plan.name}</h3>
+                <p className="mt-1 text-2xl font-extrabold tracking-tight">{plan.price}</p>
+                <span className="text-sm text-neutral-600 dark:text-neutral-300">
+                  {plan.period}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <Link className="btn btn-ink rounded-full px-6 py-3" to="/pricing">
+            Compare plans <ArrowRight size={17} aria-hidden="true" />
+          </Link>
         </div>
       </section>
       <section id="faq" className="mx-auto max-w-3xl px-5 py-16 sm:py-20">

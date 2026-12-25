@@ -1,0 +1,38 @@
+{
+  "/": {
+    "title": "Reactlyve | Send a surprise. See their reaction.",
+    "description": "Send a note, photo or video by link. If they agree to record, their first video reaction goes straight to your Reactlyve dashboard."
+  },
+  "/pricing": {
+    "title": "Free messages and plan options | Reactlyve",
+    "description": "Start with three free surprise messages and up to three reactions per message. See what's included and explore the paid plans we're considering."
+  },
+  "/occasions": {
+    "title": "Surprise message ideas for every occasion | Reactlyve",
+    "description": "Find a personal way to share a birthday wish, reveal a gift or surprise someone far away with a note, photo or video."
+  },
+  "/occasions/birthday": {
+    "title": "Birthday surprise messages and video wishes | Reactlyve",
+    "description": "Turn a birthday wish into a surprise. Send a personal note, photo or video and see their first reaction if they choose to record."
+  },
+  "/occasions/valentines-day": {
+    "title": "Valentine’s Day surprise messages | Reactlyve",
+    "description": "Share a favourite memory, send a video love note or reveal a date you’ve planned. Get ideas for a personal Valentine’s Day surprise."
+  },
+  "/occasions/long-distance": {
+    "title": "Long-distance surprise message ideas | Reactlyve",
+    "description": "Bring someone closer with a surprise video, a photo from a favourite place or news of a visit. Share the moment across time zones."
+  },
+  "/occasions/gift-reveal": {
+    "title": "Creative ways to reveal a gift | Reactlyve",
+    "description": "Reveal a trip, tickets or a special gift with a personal message. Share a link or tuck a Reactlyve QR code inside a card."
+  },
+  "/occasions/mothers-day": {
+    "title": "Mother’s Day video messages and surprises | Reactlyve",
+    "description": "Thank Mum with a favourite photo, a personal video or a surprise visit announcement. Find ideas for a Mother’s Day message to share by link."
+  },
+  "/occasions/fathers-day": {
+    "title": "Father’s Day video messages and surprises | Reactlyve",
+    "description": "Make Dad smile with a family joke, a throwback photo or plans for a day together. Get ideas for a personal Father’s Day video message."
+  }
+}

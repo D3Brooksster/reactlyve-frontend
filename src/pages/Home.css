@@ -13,15 +13,18 @@
   grid-template-columns: 53fr 47fr;
 }
 .hero-copy h1 {
-  font-size: clamp(2.6rem, 5.28vw, 4.23rem);
+  font-size: clamp(2.5rem, 5.08vw, 4.05rem);
   font-weight: 850;
   letter-spacing: -0.064em;
-  line-height: 1.095;
+  line-height: 1.115;
+}
+.hero-copy h1 > span svg {
+  bottom: -0.11em;
 }
 .hero-lead {
   text-wrap: balance;
   max-width: 24em;
-  margin-top: 1.7em;
+  margin-top: 1.15em;
   font-size: clamp(1.075rem, 1.6vw, 1.3rem);
   color: var(--color-neutral-600);
   line-height: 1.55;

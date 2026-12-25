@@ -1,0 +1,99 @@
+.occasion-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(0.75rem, 1.6vw, 1.4rem);
+}
+.occasion-grid.compact {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.occasion-link {
+  padding: 1.4rem clamp(1rem, 2vw, 1.75rem);
+  border-radius: 1.5rem;
+  color: #211d30;
+}
+.occasion-link span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem;
+  font-weight: 800;
+  font-size: clamp(1rem, 1.65vw, 1.5rem);
+  letter-spacing: -0.04em;
+}
+.occasion-link span svg {
+  flex-shrink: 0;
+  width: 1.12em;
+}
+.occasion-art {
+  display: block;
+  width: min(70%, 12.25rem);
+  margin: 0 auto 1.15rem;
+  transition: transform 0.2s;
+}
+.occasion-link:hover .occasion-art,
+.occasion-link:focus-visible .occasion-art {
+  transform: rotate(6deg) scale(1.06);
+}
+.idea-picker {
+  width: min(100%, 31rem);
+  margin-inline: auto;
+}
+.idea-card {
+  text-align: center;
+  padding: clamp(1rem, 3.1vw, 2.5rem);
+  color: #211d30;
+  border-radius: 2rem;
+}
+.idea-card .occasion-art {
+  width: 10rem;
+}
+.idea-card blockquote {
+  display: grid;
+  align-items: center;
+  margin-block: 0.6rem 1.6rem;
+  font-size: clamp(1.25rem, 2.2vw, 1.65rem);
+  font-weight: 750;
+  line-height: 1.28;
+  letter-spacing: -0.038em;
+  min-height: 6.4em;
+  text-wrap: balance;
+}
+.idea-turn {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 100%;
+  border: 1px solid #211d3050;
+}
+.idea-turn:hover {
+  background: white;
+}
+@media (max-width: 800px) {
+  .occasion-grid,
+  .occasion-grid.compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .occasion-link {
+    padding: 1rem;
+    border-radius: 1.15rem;
+  }
+  .occasion-link span {
+    font-size: clamp(0.9rem, 3.65vw, 1.3rem);
+  }
+  .occasion-art {
+    width: 80%;
+    margin-bottom: 0.6rem;
+  }
+}
+@media (max-width: 420px) {
+  .occasion-link {
+    padding: 0.9rem 0.65rem;
+  }
+  .occasion-link span {
+    justify-content: center;
+  }
+  .occasion-link span svg {
+    display: none;
+  }
+}

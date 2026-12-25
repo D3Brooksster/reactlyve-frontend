@@ -4,12 +4,14 @@ import Brand from './Brand';
 export default function Footer() {
   return (
     <footer className="border-t border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900">
-      <div className="page-width flex flex-col items-center gap-5 py-8 text-sm text-neutral-600 lg:flex-row lg:justify-between dark:text-neutral-300">
+      <div className="page-width flex flex-col items-center gap-5 py-8 text-sm text-neutral-600 xl:flex-row xl:justify-between dark:text-neutral-300">
         <Brand />
         <nav
           aria-label="Footer"
           className="flex flex-wrap justify-center gap-x-6 gap-y-3 font-medium [&_a:hover]:underline"
         >
+          <Link to="/occasions">Occasions</Link>
+          <Link to="/pricing">Pricing</Link>
           <Link to="/about">About</Link>
           <Link to="/privacy">Privacy Policy</Link>
           <Link to="/terms">Terms of Service</Link>

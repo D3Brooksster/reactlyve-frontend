@@ -41,6 +41,7 @@ const messageSchema = z
 type MessageFormValues = z.infer<typeof messageSchema>;
 
 interface MessageFormProps {
+  initialMessage?: string;
   className?: string;
 }
 
@@ -117,7 +118,7 @@ async function createMissingLinks(result: CreatedMessage): Promise<CreatedMessag
   return refreshLinks({ ...result, pendingKeys, created });
 }
 
-const MessageForm = ({ className }: MessageFormProps) => {
+const MessageForm = ({ className, initialMessage = '' }: MessageFormProps) => {
   const { user } = useAuth();
   const isMessageLimitReached = !!(
     user &&
@@ -140,7 +141,7 @@ const MessageForm = ({ className }: MessageFormProps) => {
     resolver: zodResolver(messageSchema),
     mode: 'onChange',
     defaultValues: {
-      message: '',
+      message: initialMessage,
       hasPasscode: false,
       passcode: '',
       reaction_length: 15,

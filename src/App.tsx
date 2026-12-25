@@ -1,6 +1,7 @@
 import React, { Suspense } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
+import PageMetadata from './marketing/PageMetadata';
 import ScrollToTop from './components/common/ScrollToTop';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -9,6 +10,8 @@ import LoadingSpinner from './components/common/LoadingSpinner';
 
 // Page components using React.lazy
 const Home = React.lazy(() => import('./pages/Home'));
+const Occasions = React.lazy(() => import('./pages/Occasions'));
+const Pricing = React.lazy(() => import('./pages/Pricing'));
 const Login = React.lazy(() => import('./pages/Login'));
 const AuthCallback = React.lazy(() => import('./pages/AuthCallback'));
 const Create = React.lazy(() => import('./pages/Create'));
@@ -29,6 +32,7 @@ function App() {
     <ThemeProvider>
       <AuthProvider>
         <ScrollToTop />
+        <PageMetadata />
         <Suspense
           fallback={
             <div
@@ -46,6 +50,8 @@ function App() {
           <Routes>
             {/* Public routes */}
             <Route path="/" element={<Home />} />
+            <Route path="/occasions/:slug?" element={<Occasions />} />
+            <Route path="/pricing" element={<Pricing />} />
             <Route path="/login" element={<Login />} />
             <Route path="/auth/success" element={<AuthCallback />} />
             <Route path="/about" element={<About />} />

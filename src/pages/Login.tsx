@@ -16,7 +16,7 @@ export default function Login() {
         <img className="mx-auto mb-5" width="52" height="52" alt="" src="/reactlyve.svg" />
         <h1 className="text-3xl font-extrabold">Sign in to Reactlyve</h1>
         <p className="mt-3 leading-relaxed text-neutral-600 dark:text-neutral-300">
-          {destination === '/create'
+          {destination.startsWith('/create')
             ? 'Sign in to create your surprise and get a link to share it.'
             : 'Create a message or catch up on the reactions people have sent you.'}
         </p>

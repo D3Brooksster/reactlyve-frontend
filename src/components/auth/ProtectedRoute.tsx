@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { signInDestination } from '../../utils/signInDestination';
 import LoadingSpinner from '../common/LoadingSpinner';
 
 interface ProtectedRouteProps {
@@ -7,11 +8,10 @@ interface ProtectedRouteProps {
   isLoading?: boolean;
 }
 
-const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ requireAdmin = false }) => {
-  const { user ,isLoading} = useAuth();
+const ProtectedRoute = ({ requireAdmin = false }: ProtectedRouteProps) => {
+  const { user, isLoading } = useAuth();
   const location = useLocation();
 
-  
   // Show loading spinner while checking authentication
   if (isLoading) {
     return (
@@ -23,7 +23,11 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ requireAdmin = false })
 
   // If not authenticated, redirect to login
   if (!user) {
-    return <Navigate to={`/login?redirect=${encodeURIComponent(location.pathname)}`} replace />;
+    const destination =
+      location.pathname === '/create' && location.search.startsWith('?idea=')
+        ? signInDestination(location.pathname + location.search)
+        : location.pathname;
+    return <Navigate to={`/login?redirect=${encodeURIComponent(destination)}`} replace />;
   }
 
   // If admin route but user is not admin, redirect to dashboard

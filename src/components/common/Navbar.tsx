@@ -5,10 +5,15 @@ import { useAuth } from '../../context/AuthContext';
 import Brand from './Brand';
 import DarkModeToggle from './DarkModeToggle';
 
+const marketingLinks = [
+  { to: '/occasions', label: 'Occasions' },
+  { to: '/pricing', label: 'Pricing' },
+];
+
 const publicLinks = [
   { to: '/', label: 'Home' },
   { to: '/#how-it-works', label: 'How it works' },
-  { to: '/about', label: 'About' },
+  ...marketingLinks,
   { to: '/#faq', label: 'FAQ' },
 ];
 
@@ -28,10 +33,10 @@ export default function Navbar() {
     ? [
         ...accountLinks,
         ...(user.role === 'admin' ? [{ to: '/admin', label: 'Admin' }] : []),
-        { to: '/about', label: 'About' },
+        ...marketingLinks,
       ]
     : publicLinks;
-  const current = pathname + hash;
+  const current = pathname.startsWith('/occasions/') ? '/occasions' : pathname + hash;
 
   return (
     <header className="relative z-30 border-b border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900">
@@ -46,7 +51,7 @@ export default function Navbar() {
         className="page-width flex h-[4.25rem] items-center justify-between gap-2 max-[370px]:gap-0 max-[370px]:px-3 md:h-20"
       >
         <Brand />
-        <div className="hidden items-center gap-5 min-[850px]:flex lg:gap-10">
+        <div className="hidden items-center gap-4 min-[850px]:flex lg:gap-6 xl:gap-10">
           {links.map(({ to, label }) => (
             <Link
               key={to}

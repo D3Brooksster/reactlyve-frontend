@@ -198,6 +198,17 @@
 }
 
 @layer components {
+  .marketing-title {
+    font-size: clamp(2.35rem, 4.8vw, 3.85rem);
+    font-weight: 850;
+    letter-spacing: -0.06em;
+    line-height: 1.08;
+    text-wrap: balance;
+  }
+  .marketing-intro {
+    @apply mt-5 text-lg leading-relaxed text-neutral-600 dark:text-neutral-300;
+    text-wrap: pretty;
+  }
   .page-width {
     @apply mx-auto w-full max-w-[1264px] px-5 sm:px-8 lg:px-12;
   }
