@@ -440,7 +440,7 @@ export default function Message() {
           )}
           {showLimits && (
             <div className="py-4 text-sm">
-              <h3 className="font-semibold">Reaction slots</h3>
+              <h3 className="font-semibold">{normalized.special_occasion_reactions_used != null ? "Special Occasion reactions" : "Reaction slots"}</h3>
               <p className="text-neutral-600 dark:text-neutral-400">
                 {normalized.max_reactions_allowed ?? 'Unlimited'}
                 {normalized.reactions_used != null && ` · ${normalized.reactions_used} used`}

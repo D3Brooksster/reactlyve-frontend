@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, PenLine, SlidersHorizontal } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -119,10 +119,20 @@ async function createMissingLinks(result: CreatedMessage): Promise<CreatedMessag
 }
 
 const MessageForm = ({ className, initialMessage = '' }: MessageFormProps) => {
-  const { user } = useAuth();
+  const { user, refreshProfile } = useAuth();
+  useEffect(() => {
+    void refreshProfile?.();
+  }, [refreshProfile]);
+  const credits = user?.specialOccasionCredits ?? 0;
+  const [spendCredit, setSpendCredit] = useState(false);
+  const useCredit = spendCredit && credits > 0;
+  const creditRequest = useRef<{ key: string; values: string; file?: File }>();
+  const [uncertain, setUncertain] = useState(false);
+  const sending = useRef(false);
   const isMessageLimitReached = !!(
     user &&
     user.maxMessagesPerMonth != null &&
+    user.maxMessagesPerMonth >= 0 &&
     (user.currentMessagesThisMonth ?? 0) >= user.maxMessagesPerMonth
   );
 
@@ -130,7 +140,17 @@ const MessageForm = ({ className, initialMessage = '' }: MessageFormProps) => {
   const [isPreparingMedia, setIsPreparingMedia] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdMessage, setCreatedMessage] = useState<CreatedMessage | null>(null);
-  const disabled = isMessageLimitReached || isSubmitting;
+  const reactionCap = user?.maxReactionsPerMonth;
+  const noReactions =
+    user?.maxReactionsPerMessage === 0 ||
+    (reactionCap != null &&
+      reactionCap >= 0 &&
+      (user?.reactionsReceivedThisMonth ?? 0) >= reactionCap);
+  const allowanceExhausted = (isMessageLimitReached || noReactions) && !useCredit;
+  const disabled = allowanceExhausted || isSubmitting;
+  const perMessage = user?.maxReactionsPerMessage;
+  const normalLimit = perMessage != null && perMessage > 0 ? Math.min(20, perMessage) : 20;
+  const linkLimit = useCredit ? 10 : normalLimit;
   const {
     register,
     handleSubmit,
@@ -153,11 +173,27 @@ const MessageForm = ({ className, initialMessage = '' }: MessageFormProps) => {
   const { message, hasPasscode, passcode, reaction_length, linkType, oneTimeLinkCount } = watch();
 
   const onSubmit = async (data: MessageFormValues) => {
-    if (disabled || isPreparingMedia) return;
+    if (disabled || isPreparingMedia || sending.current) return;
+    if (data.linkType === 'one-time' && data.oneTimeLinkCount > linkLimit) return;
+    sending.current = true;
     setIsSubmitting(true);
 
     try {
       const formData = new FormData();
+      if (useCredit) {
+        // Reuse the same request ID after an interrupted response, never for another draft.
+        const values = JSON.stringify(data);
+        if (
+          creditRequest.current &&
+          (creditRequest.current.values !== values || creditRequest.current.file !== media?.file)
+        ) {
+          setUncertain(true);
+          return;
+        }
+        creditRequest.current ??= { key: uuidv4(), values, file: media?.file };
+        formData.append('useSpecialOccasion', 'true');
+        formData.append('specialOccasionRequestId', creditRequest.current.key);
+      }
       formData.append('content', data.message);
       formData.append('hasPasscode', data.hasPasscode.toString());
       if (media) {
@@ -176,6 +212,11 @@ const MessageForm = ({ className, initialMessage = '' }: MessageFormProps) => {
       const response = await messagesApi.createWithFormData(formData);
       if (response.data?.success === false) {
         showToast({ message: MESSAGE_ERRORS.CREATE_FAILED, type: 'error' });
+        return;
+      }
+      void refreshProfile?.();
+      if (useCredit && response.data?.specialOccasion !== true) {
+        setUncertain(true);
         return;
       }
       const { id, shareableLink, onetime, singleUseOnly } = response.data;
@@ -208,20 +249,29 @@ const MessageForm = ({ className, initialMessage = '' }: MessageFormProps) => {
         });
       }
     } catch (error) {
-      if (error instanceof AxiosError && error.response) {
+      if (useCredit) {
+        if (error instanceof AxiosError && [400, 403].includes(error.response?.status ?? 0)) {
+          creditRequest.current = undefined;
+          setUncertain(false);
+          void refreshProfile?.();
+          showToast({
+            message: error.response?.data?.error || 'Check your Special Occasion balance.',
+            type: 'error',
+          });
+        } else {
+          setUncertain(true);
+        }
+      } else if (error instanceof AxiosError && error.response) {
         // Other HTTP errors are shown by the shared interceptor.
         const detail = error.response.data?.error || error.response.data?.message || '';
-        if (
-          user?.role === 'guest' &&
-          [429, 403].includes(error.response.status) &&
-          /limit reached/i.test(detail)
-        ) {
-          showToast({ message: MESSAGE_ERRORS.GUEST_MESSAGE_LIMIT_REACHED, type: 'error' });
+        if ([429, 403].includes(error.response.status) && /limit reached/i.test(detail)) {
+          void refreshProfile?.();
         }
       } else {
         showToast({ message: MESSAGE_ERRORS.CREATE_FAILED, type: 'error' });
       }
     } finally {
+      sending.current = false;
       setIsSubmitting(false);
     }
   };
@@ -271,14 +321,54 @@ const MessageForm = ({ className, initialMessage = '' }: MessageFormProps) => {
       <p className="mt-2 text-neutral-600 dark:text-neutral-300">
         Write your surprise, then choose how to share it.
       </p>
-      {isMessageLimitReached && (
+      {credits > 0 && (
+        <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-2xl border border-primary-200 bg-primary-50 p-4 text-primary-950 dark:border-primary-800 dark:bg-primary-950 dark:text-primary-100">
+          <input
+            type="checkbox"
+            checked={useCredit}
+            disabled={isSubmitting}
+            onChange={event => {
+              const checked = event.target.checked;
+              setSpendCredit(checked);
+              const max = checked ? 10 : normalLimit;
+              if (oneTimeLinkCount > max)
+                setValue('oneTimeLinkCount', max, { shouldValidate: true });
+            }}
+            className="mt-1 rounded text-primary-600"
+          />
+          <span>
+            <strong>Use a Special Occasion credit</strong> · {credits} available
+            <span className="mt-1 block text-sm">
+              Create one extra message with up to 10 reactions. This uses one credit and leaves your
+              regular allowance untouched.
+            </span>
+          </span>
+        </label>
+      )}
+      {uncertain && (
+        <p role="alert" className="mt-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-950">
+          We couldn’t confirm delivery. Retry the unchanged message or check{' '}
+          <a className="font-bold underline" href="/dashboard">
+            your dashboard
+          </a>{' '}
+          before starting another one.
+        </p>
+      )}
+      {allowanceExhausted && (
         <div
           className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-900/30 dark:text-amber-200"
           role="alert"
         >
-          {user?.role === 'guest'
-            ? MESSAGE_ERRORS.GUEST_MESSAGE_LIMIT_REACHED
-            : MESSAGE_ERRORS.USER_MESSAGE_LIMIT_REACHED}
+          {isMessageLimitReached
+            ? 'Your plan’s message limit has been reached.'
+            : 'Your plan has no reactions available for a new message.'}{' '}
+          {credits > 0 ? (
+            'Choose a Special Occasion credit above to send an extra message.'
+          ) : (
+            <a className="font-semibold underline" href="/profile">
+              Review your allowance
+            </a>
+          )}
         </div>
       )}
       <form
@@ -434,7 +524,7 @@ const MessageForm = ({ className, initialMessage = '' }: MessageFormProps) => {
                   id="oneTimeLinkCount"
                   type="range"
                   min="1"
-                  max="20"
+                  max={linkLimit}
                   className="my-1 block h-8 w-full cursor-pointer accent-primary-600"
                   disabled={disabled}
                 />
@@ -446,14 +536,21 @@ const MessageForm = ({ className, initialMessage = '' }: MessageFormProps) => {
             fullWidth
             size="lg"
             isLoading={isSubmitting}
-            disabled={disabled || !isValid || isPreparingMedia}
+            disabled={
+              disabled ||
+              !isValid ||
+              isPreparingMedia ||
+              (linkType === 'one-time' && oneTimeLinkCount > linkLimit)
+            }
             rightIcon={<ArrowRight size={18} aria-hidden="true" />}
           >
             {isPreparingMedia
               ? 'Preparing media…'
               : isSubmitting
                 ? 'Creating message…'
-                : 'Create Message'}
+                : useCredit
+                  ? 'Create with 1 credit'
+                  : 'Create Message'}
           </Button>
         </section>
       </form>

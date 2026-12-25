@@ -103,6 +103,7 @@ export default function MessageList({
                   </h3>
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-600 sm:text-sm dark:text-neutral-400">
                     <time dateTime={message.createdAt}>{formatDate(message.createdAt)}</time>
+                    {message.special_occasion_reactions_used != null && <span className="font-bold text-primary-700 dark:text-primary-300">Special Occasion</span>}
                     {message.singleUseOnly && <span>One-time only</span>}
                     {(message.hasPasscode || message.passcode || message.requiresPasscode) && (
                       <span className="inline-flex items-center gap-1">

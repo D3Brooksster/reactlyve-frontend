@@ -1,4 +1,8 @@
 import React, { useState, useEffect } from 'react';
+import { isAxiosError } from 'axios';
+import PlanDialog from '../components/admin/PlanDialog';
+import { plans } from '../marketing/plans';
+import { useAuth } from '../context/AuthContext';
 import { Search, ChevronDown, Trash2 } from 'lucide-react';
 import { adminApi } from '../services/api';
 import { User } from '../types/user';
@@ -32,10 +36,13 @@ interface UserModerationInputs {
 }
 
 const AdminPortalPage: React.FC = () => {
+  const { user: currentUser, refreshProfile } = useAuth();
   const [search, setSearch] = useState('');
   const [users, setUsers] = useState<User[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [planUserId, setPlanUserId] = useState<string | null>(null);
+  const planUser = users.find(user => user.id === planUserId);
   const [updatingRoleId, setUpdatingRoleId] = useState<string | null>(null);
 
   const [isDeleteUserModalOpen, setIsDeleteUserModalOpen] = useState(false);
@@ -102,7 +109,7 @@ const AdminPortalPage: React.FC = () => {
           pendingManualReviews: counts[u.id] ?? u.pendingManualReviews ?? 0,
         }));
         setUsers(withCounts);
-      } catch (err) {
+      } catch {
         setError('Failed to fetch users. Please try again later.');
         toast.error('Failed to fetch users');
       } finally {
@@ -113,9 +120,24 @@ const AdminPortalPage: React.FC = () => {
     fetchUsers();
   }, []);
 
+  const updatePlanUser = (updated: User) => {
+    if (updated.id === currentUser?.id) void refreshProfile();
+    setUsers(prev =>
+      prev.map(u =>
+        u.id === updated.id
+          ? {
+              ...u,
+              planId: updated.planId,
+              specialOccasionCredits: updated.specialOccasionCredits ?? u.specialOccasionCredits,
+            }
+          : u
+      )
+    );
+  };
+
   const handleLimitInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value, type } = e.target;
-    if (type === 'number' && value !== '' && !/^\d+$/.test(value) && value !== '-') {
+    if (type === 'number' && value !== '' && !/^\d+$/.test(value)) {
       return;
     }
     setLimitInputs(prev => ({ ...prev, [name]: value }));
@@ -128,39 +150,32 @@ const AdminPortalPage: React.FC = () => {
 
     const parseInput = (value: string): number | null => {
       if (value === '') return null;
-      const num = parseInt(value, 10);
-      return isNaN(num) ? null : num;
+      return Number(value);
     };
 
     const rawDate = limitInputs.lastUsageResetDate;
-    let formattedDateForPayload: string | null = null;
-    if (rawDate) {
-      try {
-        const parts = rawDate.split('-');
-        if (parts.length === 3) {
-          const year = parseInt(parts[0], 10);
-          const month = parseInt(parts[1], 10);
-          const day = parseInt(parts[2], 10);
-
-          if (!isNaN(year) && !isNaN(month) && !isNaN(day)) {
-            const utcDate = new Date(Date.UTC(year, month - 1, day));
-            if (!isNaN(utcDate.getTime())) {
-              if (
-                utcDate.getUTCFullYear() === year &&
-                utcDate.getUTCMonth() === month - 1 &&
-                utcDate.getUTCDate() === day
-              ) {
-                formattedDateForPayload = utcDate.toISOString();
-              }
-            }
-          }
-        }
-      } catch (error) {}
+    const resetDate = rawDate ? new Date(rawDate + 'T00:00:00Z') : null;
+    if (
+      resetDate &&
+      (Number.isNaN(resetDate.getTime()) || resetDate.toISOString().slice(0, 10) !== rawDate)
+    ) {
+      toast.error('Enter a valid reset date or leave it empty.');
+      setIsUpdatingLimits(false);
+      return;
     }
+    const formattedDateForPayload = resetDate?.toISOString() ?? null;
 
     const maxMessages = parseInput(limitInputs.maxMessagesPerMonth);
     const maxReactions = parseInput(limitInputs.maxReactionsPerMonth);
     const maxReactionsMsg = parseInput(limitInputs.maxReactionsPerMessage);
+
+    if (
+      [maxMessages, maxReactions, maxReactionsMsg].some(n => n !== null && !Number.isSafeInteger(n))
+    ) {
+      toast.error('Enter whole numbers for usage limits or leave them empty.');
+      setIsUpdatingLimits(false);
+      return;
+    }
 
     const finalPayload = {
       max_messages_per_month: maxMessages,
@@ -169,32 +184,15 @@ const AdminPortalPage: React.FC = () => {
       last_usage_reset_date: formattedDateForPayload,
     };
 
-    const allNull = Object.values(finalPayload).every(value => value === null);
-
-    if (allNull) {
-      toast.error('Please provide at least one limit value to update');
-      setIsUpdatingLimits(false);
-      return;
-    }
-
     try {
-      const updateRes = await adminApi.updateUserLimits(selectedUserForLimits.id, finalPayload);
-
-      const camelCaseUpdateData = {
-        maxMessagesPerMonth: maxMessages,
-        maxReactionsPerMonth: maxReactions,
-        maxReactionsPerMessage: maxReactionsMsg,
-        lastUsageResetDate: formattedDateForPayload,
-      };
-      setUsers(prevUsers =>
-        prevUsers.map(u =>
-          u.id === selectedUserForLimits.id ? { ...u, ...camelCaseUpdateData } : u
-        )
-      );
+      const { data } = await adminApi.updateUserLimits(selectedUserForLimits.id, finalPayload);
+      const updated = normalizeUser(data.user);
+      if (updated?.id !== selectedUserForLimits.id) throw new Error('Could not confirm limits');
+      updatePlanUser(updated);
       toast.success('Limits updated successfully');
       setIsEditLimitsModalOpen(false);
       setSelectedUserForLimits(null);
-    } catch (err) {
+    } catch {
       toast.error('Failed to update limits');
     } finally {
       setIsUpdatingLimits(false);
@@ -214,7 +212,7 @@ const AdminPortalPage: React.FC = () => {
       moderate_videos: moderationInputs.moderateVideos,
     };
     try {
-      const res = await adminApi.updateUserModeration(selectedUserForModeration.id, payload);
+      await adminApi.updateUserModeration(selectedUserForModeration.id, payload);
       setUsers(prev =>
         prev.map(u =>
           u.id === selectedUserForModeration.id
@@ -229,7 +227,7 @@ const AdminPortalPage: React.FC = () => {
       toast.success('Moderation settings updated');
       setIsModerationModalOpen(false);
       setSelectedUserForModeration(null);
-    } catch (err) {
+    } catch {
       toast.error('Failed to update moderation');
     } finally {
       setIsUpdatingModeration(false);
@@ -239,100 +237,13 @@ const AdminPortalPage: React.FC = () => {
   const handleRoleChange = async (userId: string, newRole: User['role']) => {
     setUpdatingRoleId(userId);
 
-    const user = users.find(u => u.id === userId);
-    const oldRole = user?.role;
-
     try {
-      let finalApiResponse: any;
-      let updatedUserData: User | undefined;
-
-      if (oldRole === 'guest' && newRole === 'user') {
-        const roleUpdateResponse = await adminApi.updateUserRole(userId, newRole);
-
-        if (
-          roleUpdateResponse &&
-          (roleUpdateResponse.status === 200 ||
-            roleUpdateResponse.status === 204 ||
-            roleUpdateResponse.data)
-        ) {
-          const newLastUsageResetDate = new Date().toISOString();
-          finalApiResponse = await adminApi.updateUserLimits(userId, {
-            last_usage_reset_date: newLastUsageResetDate,
-          });
-          updatedUserData = finalApiResponse.data;
-        } else {
-          throw new Error(
-            roleUpdateResponse?.data?.message || `Role update to '${newRole}' failed`
-          );
-        }
-      } else {
-        finalApiResponse = await adminApi.updateUserRole(userId, newRole);
-        updatedUserData = finalApiResponse.data;
-      }
-
-      toast.success(`User ${userId} role updated to ${newRole}`);
-
-      let finalUserUpdate: Partial<User> = {};
-      if (updatedUserData) {
-        finalUserUpdate = {
-          ...updatedUserData,
-          role: newRole,
-        };
-
-        if (oldRole === 'guest' && newRole === 'user' && finalUserUpdate.lastUsageResetDate) {
-        }
-      } else if (oldRole === 'guest' && newRole === 'user') {
-        finalUserUpdate = { role: newRole, lastUsageResetDate: new Date().toISOString() };
-      } else {
-        finalUserUpdate = { role: newRole, lastUsageResetDate: user?.lastUsageResetDate || null };
-      }
-
-      if (newRole === 'guest' && oldRole !== 'guest') {
-        const guestMaxMessages = 3;
-        const guestMaxReactions = 9;
-        const guestMaxReactionsMsg = 3;
-        let guestLastUsageResetDateIso: string | null = null;
-        try {
-          const [year, month, day] = '2999-01-19'.split('-').map(Number);
-          guestLastUsageResetDateIso = new Date(Date.UTC(year, month - 1, day)).toISOString();
-        } catch (e) {}
-
-        const apiGuestPayload = {
-          max_messages_per_month: guestMaxMessages,
-          max_reactions_per_month: guestMaxReactions,
-          max_reactions_per_message: guestMaxReactionsMsg,
-          last_usage_reset_date: guestLastUsageResetDateIso,
-        };
-
-        try {
-          const guestLimitsResponse = await adminApi.updateUserLimits(userId, apiGuestPayload);
-          toast.success(`User ${userId} limits reset to guest defaults`);
-
-          if (guestLimitsResponse.data) {
-            finalUserUpdate = { ...finalUserUpdate, ...guestLimitsResponse.data, role: newRole };
-          } else {
-            finalUserUpdate = {
-              ...finalUserUpdate,
-              maxMessagesPerMonth: guestMaxMessages,
-              maxReactionsPerMonth: guestMaxReactions,
-              maxReactionsPerMessage: guestMaxReactionsMsg,
-              lastUsageResetDate: guestLastUsageResetDateIso,
-            };
-          }
-        } catch (limitErr) {
-          toast.error(
-            'Role set to guest, but failed to reset limits. Manual limit adjustment might be needed'
-          );
-        }
-      }
-
-      if (Object.keys(finalUserUpdate).length > 0) {
-        setUsers(prevUsers =>
-          prevUsers.map(u => (u.id === userId ? { ...u, ...finalUserUpdate } : u))
-        );
-      }
+      const { data } = await adminApi.updateUserRole(userId, newRole);
+      if (data?.role !== newRole) throw new Error('Could not confirm user role');
+      setUsers(prev => prev.map(u => (u.id === userId ? { ...u, role: newRole } : u)));
+      toast.success('Role updated');
     } catch (err) {
-      toast.error((err as any)?.response?.data?.message || 'Failed to update user role');
+      toast.error((isAxiosError(err) && err.response?.data?.error) || 'Failed to update user role');
     } finally {
       setUpdatingRoleId(null);
     }
@@ -428,6 +339,19 @@ const AdminPortalPage: React.FC = () => {
                         </p>
                       </div>
                       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm sm:mt-0">
+                        <span className="rounded-full bg-primary-50 px-2.5 py-1 font-semibold text-primary-800 dark:bg-primary-950 dark:text-primary-200">
+                          {user.planId === 'custom'
+                            ? 'Custom'
+                            : (plans.find(plan => plan.id === user.planId)?.name ??
+                              'Plan unavailable')}
+                          {!!user.specialOccasionCredits && (
+                            <span>
+                              {' '}
+                              · {user.specialOccasionCredits} Special Occasion{' '}
+                              {user.specialOccasionCredits === 1 ? 'credit' : 'credits'}
+                            </span>
+                          )}
+                        </span>
                         <span className="capitalize sm:w-14">{user.role}</span>
                         <span
                           className={
@@ -478,6 +402,13 @@ const AdminPortalPage: React.FC = () => {
                         </select>
                       </label>
                       <Button
+                        size="sm"
+                        disabled={isLoadingUserDetails || !!updatingRoleId || isDeletingUser}
+                        onClick={() => setPlanUserId(user.id)}
+                      >
+                        Manage plan
+                      </Button>
+                      <Button
                         variant="outline"
                         size="sm"
                         onClick={async () => {
@@ -505,7 +436,7 @@ const AdminPortalPage: React.FC = () => {
                               lastUsageResetDate: resetDateForInput,
                             });
                             setIsEditLimitsModalOpen(true);
-                          } catch (err) {
+                          } catch {
                             toast.error('Failed to fetch user details');
                             setSelectedUserForLimits(null);
                           } finally {
@@ -555,7 +486,7 @@ const AdminPortalPage: React.FC = () => {
                               )
                             );
                             setIsModerationModalOpen(true);
-                          } catch (err) {
+                          } catch {
                             toast.error('Failed to fetch moderation details');
                             setSelectedUserForModeration(null);
                           } finally {
@@ -585,6 +516,14 @@ const AdminPortalPage: React.FC = () => {
               </li>
             ))}
           </ul>
+        )}
+
+        {planUser && (
+          <PlanDialog
+            user={planUser}
+            onClose={() => setPlanUserId(null)}
+            onUpdate={updatePlanUser}
+          />
         )}
 
         {/* Delete User Confirmation Modal */}
@@ -647,16 +586,19 @@ const AdminPortalPage: React.FC = () => {
           >
             <div className="space-y-4">
               <div>
-                <h4 className="text-md font-semibold mb-1">Current Usage:</h4>
+                <p className="mb-4 text-sm text-neutral-600 dark:text-neutral-300">
+                  Saving these limits switches this account to Custom. Use Manage plan to return to
+                  a named plan.
+                </p>
+                <h4 className="text-md font-semibold mb-1">Current usage</h4>
                 <p className="text-sm text-neutral-600 dark:text-neutral-300">
-                  Messages This Month: {selectedUserForLimits.currentMessagesThisMonth ?? 0} /{' '}
+                  Messages used · {selectedUserForLimits.currentMessagesThisMonth ?? 0} /{' '}
                   {selectedUserForLimits.maxMessagesPerMonth != null
                     ? selectedUserForLimits.maxMessagesPerMonth
                     : 'Unlimited'}
                 </p>
                 <p className="text-sm text-neutral-600 dark:text-neutral-300">
-                  Reactions Received This Month:{' '}
-                  {selectedUserForLimits.reactionsReceivedThisMonth ?? 0} /{' '}
+                  Reactions received · {selectedUserForLimits.reactionsReceivedThisMonth ?? 0} /{' '}
                   {selectedUserForLimits.maxReactionsPerMonth != null
                     ? selectedUserForLimits.maxReactionsPerMonth
                     : 'Unlimited'}

@@ -3,7 +3,11 @@ import { messagesApi, messageLinksApi } from '../../../services/api';
 import { showToast } from '../../common/ErrorToast';
 import MessageForm from '../MessageForm';
 
-jest.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
+let mockSender: Record<string, unknown> | null = null;
+const mockRefresh = jest.fn();
+jest.mock('../../../context/AuthContext', () => ({
+  useAuth: () => ({ user: mockSender, refreshProfile: mockRefresh }),
+}));
 jest.mock('../../../services/api', () => ({
   messagesApi: { createWithFormData: jest.fn() },
   messageLinksApi: { create: jest.fn(), list: jest.fn() },
@@ -17,6 +21,7 @@ const links = (count: number) => ({
 
 beforeEach(() => {
   jest.resetAllMocks();
+  mockSender = null;
 });
 
 async function fillAndSubmit(count = 3) {
@@ -303,4 +308,97 @@ it('switches back to reusable without requesting any extra links', async () => {
   const data = (messagesApi.createWithFormData as jest.Mock).mock.calls[0][0] as FormData;
   expect(data.get('onetime')).toBe('false');
   expect(data.has('singleUseOnly')).toBe(false);
+});
+
+it('uses an extra credit only by choice, even with a full regular allowance, and retries safely', async () => {
+  mockSender = {
+    role: 'guest',
+    planId: 'free',
+    maxMessagesPerMonth: 3,
+    currentMessagesThisMonth: 3,
+    specialOccasionCredits: 1,
+    maxReactionsPerMessage: 3,
+  };
+  const send = messagesApi.createWithFormData as jest.Mock;
+  send.mockRejectedValueOnce(new Error('interrupted')).mockResolvedValueOnce({
+    data: {
+      id: 'm',
+      shareableLink: 'https://example.com/m/paid',
+      onetime: false,
+      specialOccasion: true,
+    },
+  });
+  render(<MessageForm />);
+  const text = screen.getByLabelText('Your Surprise Message');
+  expect(text).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Use a Special Occasion credit/ }));
+  expect(text).toBeEnabled();
+  fireEvent.change(text, { target: { value: 'A surprise for ten people' } });
+  fireEvent.click(screen.getByLabelText('One-time only'));
+  expect(screen.getByLabelText(/number of one-time links/i)).toHaveAttribute('max', '10');
+  fireEvent.click(screen.getByLabelText('Reusable'));
+  const submit = screen.getByRole('button', { name: 'Create with 1 credit' });
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Retry the unchanged message');
+  fireEvent.click(submit);
+  expect(await screen.findByLabelText('Shareable Link')).toHaveValue('https://example.com/m/paid');
+  const data = send.mock.calls.map(([value]) => value as FormData);
+  expect(data[0].get('useSpecialOccasion')).toBe('true');
+  expect(data[0].get('specialOccasionRequestId')).toMatch(/^[0-9a-f-]{36}$/);
+  expect(data[0].get('specialOccasionRequestId')).toBe(data[1].get('specialOccasionRequestId'));
+});
+
+it.each([
+  {
+    planId: 'plus',
+    maxReactionsPerMonth: 30,
+    reactionsReceivedThisMonth: 30,
+    maxReactionsPerMessage: 5,
+  },
+  {
+    planId: 'custom',
+    maxReactionsPerMonth: null,
+    reactionsReceivedThisMonth: 0,
+    maxReactionsPerMessage: 0,
+  },
+])('keeps a credit usable without any ordinary reactions on $planId', limits => {
+  mockSender = {
+    ...limits,
+    maxMessagesPerMonth: 10,
+    currentMessagesThisMonth: 6,
+    specialOccasionCredits: 1,
+  };
+  render(<MessageForm />);
+  const text = screen.getByLabelText('Your Surprise Message');
+  expect(text).toBeDisabled();
+  expect(screen.getByRole('alert')).toHaveTextContent(/no reactions available/);
+  fireEvent.click(screen.getByRole('checkbox', { name: /Use a Special Occasion credit/ }));
+  expect(text).toBeEnabled();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('does not spend a credit when creating an ordinary message', async () => {
+  mockSender = {
+    role: 'guest',
+    planId: 'plus',
+    maxMessagesPerMonth: 10,
+    currentMessagesThisMonth: 2,
+    specialOccasionCredits: 2,
+    maxReactionsPerMessage: 5,
+  };
+  const send = messagesApi.createWithFormData as jest.Mock;
+  send.mockResolvedValueOnce({
+    data: { id: 'normal', shareableLink: 'https://example.com/m/normal', onetime: false },
+  });
+  render(<MessageForm />);
+  expect(screen.getByRole('checkbox', { name: /Use a Special Occasion credit/ })).not.toBeChecked();
+  fireEvent.change(screen.getByLabelText('Your Surprise Message'), {
+    target: { value: 'Ordinary message' },
+  });
+  const submit = screen.getByRole('button', { name: 'Create Message' });
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+  await screen.findByLabelText('Shareable Link');
+  expect((send.mock.calls[0][0] as FormData).has('useSpecialOccasion')).toBe(false);
 });

@@ -1,6 +1,7 @@
-// Public proposals only. Account allowances are enforced by the API.
+// The API sets limits on admin assignment. Only Free is self-service.
 export const plans = [
   {
+    id: 'free',
     name: 'Free',
     price: '£0',
     period: 'to start',
@@ -11,6 +12,7 @@ export const plans = [
     available: true,
   },
   {
+    id: 'special-occasion',
     name: 'Special Occasion',
     price: '£3.99',
     period: 'one-off',
@@ -21,6 +23,7 @@ export const plans = [
     available: false,
   },
   {
+    id: 'plus',
     name: 'Plus',
     price: '£4.99',
     period: 'per month',
@@ -31,6 +34,7 @@ export const plans = [
     available: false,
   },
   {
+    id: 'creator',
     name: 'Creator',
     price: '£14.99',
     period: 'per month',
@@ -41,3 +45,7 @@ export const plans = [
     available: false,
   },
 ] as const;
+
+export function planLabel(id?: string) {
+  return plans.find(plan => plan.id === id)?.name ?? 'Custom';
+}

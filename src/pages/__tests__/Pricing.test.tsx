@@ -10,17 +10,39 @@ jest.mock(
       return <div>{children}</div>;
     }
 );
-jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
+let mockUser: { id: string; planId: string } | null = null;
+const mockRefreshProfile = jest.fn();
+jest.mock('../../context/AuthContext', () => ({
+  useAuth: () => ({ user: mockUser, refreshProfile: mockRefreshProfile }),
+}));
 
-it('opens the editor for free and only offers enquiries for proposed options', () => {
+beforeEach(() => {
+  mockUser = null;
+  mockRefreshProfile.mockClear();
+});
+
+it('checks for admin changes and links the active monthly plan to usage', () => {
+  mockUser = { id: 'sample', planId: 'plus' };
   render(
     <MemoryRouter>
       <Pricing />
     </MemoryRouter>
   );
+  expect(mockRefreshProfile).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Your plan').closest('article')).toHaveTextContent('Plus');
+  expect(screen.getByRole('link', { name: 'View usage' })).toHaveAttribute('href', '/profile');
+});
+
+it('opens the editor for free and only offers enquiries for admin-assigned options', () => {
+  render(
+    <MemoryRouter>
+      <Pricing />
+    </MemoryRouter>
+  );
+  expect(mockRefreshProfile).not.toHaveBeenCalled();
   expect(screen.getByRole('link', { name: 'Start for free' })).toHaveAttribute('href', '/create');
   expect(screen.getByText('9 reactions in total')).toBeInTheDocument();
-  expect(screen.getAllByText('Proposed')).toHaveLength(3);
+  expect(screen.getAllByText('By request')).toHaveLength(3);
   for (const name of ['Special Occasion', 'Plus', 'Creator']) {
     const link = screen.getByRole('link', { name: 'Enquire by email about ' + name });
     const url = new URL(link.getAttribute('href')!);

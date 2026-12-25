@@ -1,12 +1,12 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { planLabel } from '../marketing/plans';
+import { Link, useNavigate } from 'react-router-dom';
 import { UserRound } from 'lucide-react';
 import { isAxiosError } from 'axios';
 import toast from 'react-hot-toast';
 import { profileApi } from '../services/api';
-import type { User } from '../types/user';
 import { useAuth } from '../context/AuthContext';
-import { formatDate, formatDateTime } from '../utils/formatters';
+import { formatDateTime } from '../utils/formatters';
 import Button from '../components/common/Button';
 import Modal from '../components/common/Modal';
 import LoadingSpinner from '../components/common/LoadingSpinner';
@@ -37,10 +37,11 @@ function Usage({ label, used, limit }: { label: string; used: number; limit: num
 }
 
 export default function ProfilePage() {
-  const [profile, setProfile] = useState<User | null>(null);
+  const [failed, setFailed] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [refresh, setRefresh] = useState(0);
-  const { user, logout } = useAuth();
+  const { user, logout, refreshProfile } = useAuth();
+  const profile = failed ? null : user;
   const navigate = useNavigate();
   const [confirm, setConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -48,21 +49,16 @@ export default function ProfilePage() {
   useEffect(() => {
     let active = true;
     setIsLoading(true);
-    profileApi
-      .getProfileMe()
-      .then(({ data }) => {
-        if (active) setProfile(data);
-      })
-      .catch(() => {
-        if (active) setProfile(null);
-      })
-      .finally(() => {
-        if (active) setIsLoading(false);
-      });
+    void refreshProfile().then(success => {
+      if (active) {
+        setFailed(!success);
+        setIsLoading(false);
+      }
+    });
     return () => {
       active = false;
     };
-  }, [refresh]);
+  }, [refresh, refreshProfile]);
 
   const deleteAccount = async () => {
     if (!profile || profile.role === 'guest') return;
@@ -85,6 +81,9 @@ export default function ProfilePage() {
 
   const picture = profile?.picture || user?.picture;
   const guest = profile?.role === 'guest';
+  const fixed =
+    profile?.planId === 'free' ||
+    (profile?.lastUsageResetDate && new Date(profile.lastUsageResetDate).getUTCFullYear() >= 2999);
 
   return (
     <DashboardLayout>
@@ -147,7 +146,7 @@ export default function ProfilePage() {
 
             <section className="rounded-2xl border border-neutral-200 bg-white p-5 sm:p-7 dark:border-neutral-700 dark:bg-neutral-850">
               <h2 className="mb-5 text-xl font-bold tracking-tight">
-                {guest ? 'Guest limits' : 'Monthly usage'}
+                {planLabel(profile.planId)} plan
               </h2>
               <dl className="space-y-5">
                 <Usage
@@ -162,16 +161,30 @@ export default function ProfilePage() {
                 />
                 <div className="flex flex-wrap justify-between gap-2 text-sm">
                   <dt className="font-semibold">Reactions per new message</dt>
-                  <dd>{profile.maxReactionsPerMessage ?? 'Not set'}</dd>
+                  <dd>{profile.maxReactionsPerMessage ?? 'Unlimited'}</dd>
                 </div>
               </dl>
               <p className="mt-5 text-sm text-neutral-600 dark:text-neutral-400">
-                {guest
-                  ? 'Guest limits are fixed. Contact support to request an increase.'
-                  : profile.lastUsageResetDate
-                    ? `Last reset on ${formatDate(profile.lastUsageResetDate)}`
-                    : 'Last reset date unavailable'}
+                {fixed
+                  ? 'This allowance does not reset each month.'
+                  : 'Usage resets at the start of each calendar month.'}{' '}
+                <Link to="/pricing" className="font-bold underline underline-offset-2">
+                  Compare plans
+                </Link>
               </p>
+              <div className="mt-5 border-t border-neutral-200 pt-4 text-sm dark:border-neutral-700">
+                <p className="font-semibold">
+                  Special Occasion credits · {profile.specialOccasionCredits ?? 0}
+                </p>
+                <p className="mt-1 text-neutral-600 dark:text-neutral-300">
+                  Each adds one message with up to ten reactions, separate from your plan.
+                </p>
+                {!!profile.specialOccasionCredits && (
+                  <Link className="mt-2 inline-block font-bold underline" to="/create">
+                    Create a surprise
+                  </Link>
+                )}
+              </div>
             </section>
           </div>
 

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { ArrowRight, Check, Mail } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -5,7 +6,10 @@ import MainLayout from '../layouts/MainLayout';
 import { plans } from '../marketing/plans';
 
 export default function Pricing() {
-  const { user } = useAuth();
+  const { user, refreshProfile } = useAuth();
+  useEffect(() => {
+    if (user?.id) void refreshProfile();
+  }, [user?.id, refreshProfile]);
   return (
     <MainLayout>
       <section className="page-width py-12 sm:py-16">
@@ -15,8 +19,8 @@ export default function Pricing() {
             <span className="text-primary-600 dark:text-primary-400">Compare plans.</span>
           </h1>
           <p className="marketing-intro mx-auto max-w-2xl">
-            Send your first three messages for free. Paid plans are still in development. The prices
-            and limits below are proposals, and we’re taking no payments.
+            Send your first three messages for free. Ask us to activate a larger plan or add a
+            one-off message. Prices are indicative. We take no payments on this site.
           </p>
         </header>
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4 lg:gap-4">
@@ -35,7 +39,11 @@ export default function Pricing() {
                     : 'text-sm font-semibold text-neutral-600 dark:text-neutral-300'
                 }
               >
-                {plan.available ? 'Available now' : 'Proposed'}
+                {user?.planId === plan.id
+                  ? 'Your plan'
+                  : plan.available
+                    ? 'Available now'
+                    : 'By request'}
               </p>
               <h2 className="mt-2 text-2xl font-extrabold tracking-tight">{plan.name}</h2>
               <p className="mt-2 text-sm leading-5 text-neutral-600 sm:min-h-10 dark:text-neutral-300">
@@ -61,7 +69,11 @@ export default function Pricing() {
                   )
                 )}
               </ul>
-              {plan.available ? (
+              {user?.planId === plan.id && !plan.available ? (
+                <Link className="btn btn-ink w-full rounded-full" to="/profile">
+                  View usage
+                </Link>
+              ) : plan.available ? (
                 <Link className="btn btn-primary w-full rounded-full" to="/create">
                   {user ? 'Create a message' : 'Start for free'}
                   <ArrowRight aria-hidden="true" size={16} />
@@ -75,9 +87,9 @@ export default function Pricing() {
                     encodeURIComponent('Reactlyve ' + plan.name + ' enquiry') +
                     '&body=' +
                     encodeURIComponent(
-                      'Hi Reactlyve, I’m interested in the proposed ' +
+                      'Hi Reactlyve, I’m interested in ' +
                         plan.name +
-                        ' plan. Could you let me know when it becomes available?'
+                        ' access. Could you confirm the price and how to get started?'
                     )
                   }
                 >
@@ -99,7 +111,8 @@ export default function Pricing() {
             <h2 className="text-xl font-bold">What’s included for free?</h2>
             <p className="mt-2 leading-relaxed text-neutral-600 dark:text-neutral-300">
               Add a photo or video, choose a reusable or one-time link and save reactions from your
-              dashboard. The free allowance is fixed for new guest accounts.{' '}
+              dashboard. The Free allowance is fixed. Plus and Creator renew monthly. A Special
+              Occasion credit gives one message its own allowance of ten reactions.{' '}
               {user && (
                 <Link className="underline" to="/profile">
                   Check your limits

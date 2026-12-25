@@ -104,9 +104,9 @@ Suggested ending for each post
 
 > Get an editable idea from the link in bio. They can decline or agree to record video and audio to see your surprise. The first take sends to you automatically. They can’t retake or delete it themselves.
 
-For a pricing post, use [the public comparison](https://reactlyve.com/pricing) and keep the available and proposed offers distinct.
+For a pricing post, use [the public comparison](https://reactlyve.com/pricing) and explain which plans require an email enquiry.
 
-> You can try Reactlyve with three free messages and up to three reactions each. We’re considering a one-off pack for bigger announcements and monthly options for regular senders. Which would you actually use? See the proposed prices and email us your thoughts. There’s nothing to buy today.
+> You can try Reactlyve with three free messages and up to three reactions each. For bigger announcements, ask us about a one-off credit for up to ten reactions or a monthly plan. See the prices and email us for access. You won’t be charged by the site.
 
 ## Keep score in a notebook
 

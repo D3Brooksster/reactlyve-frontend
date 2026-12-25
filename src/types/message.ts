@@ -28,6 +28,7 @@ export interface Message {
   downloadUrl?: string;
   reaction_length?: number;
   max_reactions_allowed?: number | null; // Add this line
+  special_occasion_reactions_used?: number | null;
   reactions_used?: number;
   reactions_remaining?: number;
   moderation_status?: string | null;

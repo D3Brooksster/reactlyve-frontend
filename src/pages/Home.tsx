@@ -260,7 +260,7 @@ export default function Home() {
         <div className="page-width text-center">
           <h2 className="home-heading">Your first three surprises are free</h2>
           <p className="mt-4 text-neutral-600 dark:text-neutral-300">
-            Get up to three reactions per message. Explore our proposed paid plans for bigger
+            Get up to three reactions per message. Compare plans for bigger
             occasions.
           </p>
           <ul className="mx-auto my-8 grid max-w-4xl grid-cols-2 gap-y-6 sm:grid-cols-4">

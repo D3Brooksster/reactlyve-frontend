@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { authApi, profileApi } from '../services/api';
 import { User } from '../types/user';
 import { API_BASE_URL } from '../components/constants/apiRoutes';
@@ -10,6 +10,7 @@ interface AuthContextType {
   login: () => void;
   logout: () => void;
   isAuthenticated: boolean;
+  refreshProfile: () => Promise<boolean>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -37,6 +38,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     checkAuth();
   }, []);
+
+  const pendingRefresh = useRef(0);
+  const userId = user?.id;
+  const refreshProfile = useCallback(async () => {
+    if (!userId) return false;
+    const request = ++pendingRefresh.current;
+    try {
+      const { data } = await profileApi.getProfileMe();
+      if (request !== pendingRefresh.current || data.id !== userId) return false;
+      setUser(previous => (previous?.id === userId ? data : previous));
+      return true;
+    } catch {
+      // A background refresh must not clear a draft or interrupt link delivery.
+      return false;
+    }
+  }, [userId]);
 
   const login = () => {
     setIsLoading(true);
@@ -77,6 +94,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         login,
         logout,
         isAuthenticated: !!user,
+        refreshProfile,
       }}
     >
       {children}

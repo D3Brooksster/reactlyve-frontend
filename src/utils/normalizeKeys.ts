@@ -116,6 +116,8 @@ export const normalizeUser = (user: any) => {
     name: user.name,
     picture: user.picture,
     role: user.role,
+    planId: user.planId ?? user.plan_id,
+    specialOccasionCredits: user.specialOccasionCredits ?? user.special_occasion_credits,
     lastLogin: user.lastLogin || user.last_login,
     blocked: user.blocked,
     createdAt: user.createdAt || user.created_at,

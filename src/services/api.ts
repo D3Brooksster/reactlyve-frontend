@@ -1,7 +1,7 @@
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import { GENERAL_ERRORS } from '../components/constants/errorMessages';
-import type { User } from '../types/user';
+import type { PlanId, User } from '../types/user';
 import { API_BASE_URL, REPLY_ROUTES, AUTH_ROUTES } from '../components/constants/apiRoutes';
 
 // Axios instance for authenticated requests
@@ -157,6 +157,10 @@ export const repliesApi = {
 
 // ------------------ ADMIN API ------------------
 
+type PlanAssignment =
+  | { plan: Exclude<PlanId, 'custom'> }
+  | { plan: 'special-occasion'; expectedCredits: number };
+
 // Interface for the payload sent to updateUserLimits, using snake_case
 interface UpdateUserLimitsPayload {
   max_messages_per_month?: number | null;
@@ -174,15 +178,10 @@ interface UpdateUserModerationPayload {
 // (e.g., user.googleId, user.createdAt)
 export const adminApi = {
   getUsers: () => api.get('/admin/users'),
-  updateUserRole: (userId: string, role: User['role'], lastUsageResetDate?: string) => {
-    // Backend expects { role: "value" } (lowercase)
-    // And optionally { last_usage_reset_date: "value" } (snake_case)
-    const payload: { role: User['role']; last_usage_reset_date?: string } = { role };
-    if (lastUsageResetDate) {
-      payload.last_usage_reset_date = lastUsageResetDate;
-    }
-    return api.put(`/admin/users/${userId}/role`, payload);
-  },
+  updateUserRole: (userId: string, role: User['role']) =>
+    api.put(`/admin/users/${userId}/role`, { role }),
+  updateUserPlan: (userId: string, assignment: PlanAssignment) =>
+    api.put<{ user: User }>(`/admin/users/${userId}/plan`, assignment),
   deleteUser: (userId: string) => api.delete(`/admin/users/${userId}`),
   getStats: () => api.get('/admin/stats'), // Assuming this endpoint returns data; check its casing if complex.
   getUserDetails: async (userId: string) => {
