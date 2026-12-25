@@ -1,3 +1,5 @@
+import { BILLING_EMAIL } from './contact';
+
 // General error messages
 export const GENERAL_ERRORS = {
     SOMETHING_WENT_WRONG: 'Something went wrong. Please try again',
@@ -44,7 +46,7 @@ export const GENERAL_ERRORS = {
     LINK_EXPIRED: 'This link has expired or is no longer valid',
     NOT_FOUND: 'Message not found. It may have been deleted or the link is incorrect',
     ALREADY_VIEWED: 'This message has already been viewed',
-    GUEST_MESSAGE_LIMIT_REACHED: "You have reached your message limit. To send more messages, please contact support@reactlyve.com to request an increase or sign up for an account",
+    GUEST_MESSAGE_LIMIT_REACHED: `You’ve reached your message limit. To ask about a larger plan, email ${BILLING_EMAIL}.`,
     USER_MESSAGE_LIMIT_REACHED: "You have reached your monthly message limit. You will be able to send more messages next month",
     CONTENT_UNAVAILABLE: 'Message cannot be shown. Please contact the sender',
   };

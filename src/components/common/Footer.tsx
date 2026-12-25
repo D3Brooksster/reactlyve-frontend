@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { BILLING_EMAIL } from '../constants/contact';
 import Brand from './Brand';
 
 export default function Footer() {
@@ -16,7 +17,8 @@ export default function Footer() {
           <Link to="/privacy">Privacy Policy</Link>
           <Link to="/terms">Terms of Service</Link>
           <Link to="/cookie-policy">Cookie Policy</Link>
-          <a href="mailto:support@reactlyve.com">Contact us</a>
+          <a href="mailto:support@reactlyve.com">Support</a>
+          <a href={'mailto:' + BILLING_EMAIL}>Billing</a>
         </nav>
         <span>© {new Date().getFullYear()} Reactlyve</span>
       </div>

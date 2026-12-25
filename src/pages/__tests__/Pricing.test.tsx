@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import Footer from '../../components/common/Footer';
 import Pricing from '../Pricing';
 
 jest.mock(
@@ -43,11 +44,32 @@ it('opens the editor for free and only offers enquiries for admin-assigned optio
   expect(screen.getByRole('link', { name: 'Start for free' })).toHaveAttribute('href', '/create');
   expect(screen.getByText('9 reactions in total')).toBeInTheDocument();
   expect(screen.getAllByText('By request')).toHaveLength(3);
+  expect(screen.getByRole('link', { name: 'billing@reactlyve.com' })).toHaveAttribute(
+    'href',
+    'mailto:billing@reactlyve.com'
+  );
   for (const name of ['Special Occasion', 'Plus', 'Creator']) {
     const link = screen.getByRole('link', { name: 'Enquire by email about ' + name });
     const url = new URL(link.getAttribute('href')!);
     expect(url.protocol).toBe('mailto:');
-    expect(url.pathname).toBe('support@reactlyve.com');
-    expect(url.searchParams.get('subject')).toContain(name);
+    expect(url.pathname).toBe('billing@reactlyve.com');
+    expect(url.searchParams.get('subject')).toBe('Reactlyve ' + name + ' enquiry');
+    expect(url.searchParams.get('body')).toContain(name);
   }
+});
+
+it('keeps general support separate from billing in the footer', () => {
+  render(
+    <MemoryRouter>
+      <Footer />
+    </MemoryRouter>
+  );
+  expect(screen.getByRole('link', { name: 'Support' })).toHaveAttribute(
+    'href',
+    'mailto:support@reactlyve.com'
+  );
+  expect(screen.getByRole('link', { name: 'Billing' })).toHaveAttribute(
+    'href',
+    'mailto:billing@reactlyve.com'
+  );
 });

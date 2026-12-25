@@ -14,7 +14,7 @@ These screenshots show the local build. Check the public links after deployment 
 
 ## Your first hour
 
-1. **Check the journey.** After deployment, confirm you can receive mail at support@reactlyve.com. On a phone, open the [birthday page](https://reactlyve.com/occasions/birthday) and [pricing](https://reactlyve.com/pricing) while signed out. Check that new senders can get started and see any cost or limits. Test sending, receiving and watching with your own account and footage. Resolve broken links or delivery failures before inviting anyone.
+1. **Check the journey.** After deployment, check that mail sent to support@reactlyve.com and billing@reactlyve.com reaches your inbox. On a phone, open the [birthday page](https://reactlyve.com/occasions/birthday) and [pricing](https://reactlyve.com/pricing) while signed out. Check that new senders can get started and see any cost or limits. Test sending, receiving and watching with your own account and footage. Resolve broken links or delivery failures before inviting anyone.
 2. **Choose one place to start.** If you’re happy to use Instagram, create a public Reactlyve profile with [the square profile picture](social/profile.png), the birthday page as the website link and the bio below. If you’d prefer to stay off social media, use the community route below and put the same link in your invitation.
 3. **Make a list of five places that already bring adults together.** Try a local coworking space, an adult alumni newsletter, two public founder meetups and an adult friendship group for people living away from home. Write down the organiser’s public contact route and their rules for submissions. Pick the first two to approach.
 
@@ -106,7 +106,7 @@ Suggested ending for each post
 
 For a pricing post, use [the public comparison](https://reactlyve.com/pricing) and explain which plans require an email enquiry.
 
-> You can try Reactlyve with three free messages and up to three reactions each. For bigger announcements, ask us about a one-off credit for up to ten reactions or a monthly plan. See the prices and email us for access. You won’t be charged by the site.
+> You can try Reactlyve with three free messages and up to three reactions each. For bigger announcements, ask us about a one-off credit for up to ten reactions or a monthly plan. Compare prices at https://reactlyve.com/pricing and email billing@reactlyve.com for access. You won’t be charged by the site.
 
 ## Keep score in a notebook
 

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { ArrowRight, Check, Mail } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { BILLING_EMAIL } from '../components/constants/contact';
 import { useAuth } from '../context/AuthContext';
 import MainLayout from '../layouts/MainLayout';
 import { plans } from '../marketing/plans';
@@ -83,7 +84,7 @@ export default function Pricing() {
                   className="btn btn-outline w-full rounded-full"
                   aria-label={'Enquire by email about ' + plan.name}
                   href={
-                    'mailto:support@reactlyve.com?subject=' +
+                    'mailto:' + BILLING_EMAIL + '?subject=' +
                     encodeURIComponent('Reactlyve ' + plan.name + ' enquiry') +
                     '&body=' +
                     encodeURIComponent(
@@ -100,11 +101,11 @@ export default function Pricing() {
           ))}
         </div>
         <p className="mt-6 text-center text-sm text-neutral-600 dark:text-neutral-300">
-          “I’m interested” opens your email app. You can also email{' '}
-          <a href="mailto:support@reactlyve.com" className="font-bold underline underline-offset-2">
-            support@reactlyve.com
-          </a>{' '}
-          with the plan name.
+          “I’m interested” opens your email app. For plan or billing questions, email{' '}
+          <a href={'mailto:' + BILLING_EMAIL} className="font-bold underline underline-offset-2">
+            {BILLING_EMAIL}
+          </a>
+          .
         </p>
         <div className="mx-auto mt-14 grid max-w-4xl gap-8 border-t border-neutral-200 pt-10 sm:grid-cols-2 dark:border-neutral-700">
           <div>
