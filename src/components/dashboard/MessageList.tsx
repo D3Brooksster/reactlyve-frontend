@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type Dispatch, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowUpRight,
@@ -22,7 +22,7 @@ import { copyText } from './clipboard';
 
 interface MessageListProps {
   messages: MessageWithReactions[];
-  onDeleteMessage: (message: MessageWithReactions) => void;
+  onDeleteMessage: Dispatch<MessageWithReactions>;
   loading: boolean;
   onLinksChanged: () => void;
 }
