@@ -124,6 +124,7 @@ The [six-month launch guide](docs/organic-launch.md) contains the first post, ca
 - `/occasions` lists message ideas from [occasions.ts](src/marketing/occasions.ts). Only the predefined idea ID travels through sign-in. Personal edits stay in the message editor.
 - `/pricing` and the home page use [plans.ts](src/marketing/plans.ts). Free is self-service. Other options are assigned manually. Prices are indicative. Email enquiries do not change an account or take payment.
 - In **Admin → select a user → Manage plan**, confirm Free, Plus or Creator to set the base allowance, or choose Special Occasion to add one extra credit. Plan changes preserve current usage, role, older messages and unused credits. The separate limits editor creates a Custom plan. A monthly plan continues until an admin changes it.
+- See the [admin plan picker](docs/ui/manage-plan.png) and [mobile one-off credit confirmation](docs/ui/grant-mobile.png) with a sample account.
 - A sender with a credit can choose **Use a Special Occasion credit** on the Create page. It gives that one message 10 reaction starts, independently of the ordinary allowance. Retrying the same draft after an interrupted response reuses its request ID. Credits are never used automatically.
 - [metadata.json](src/marketing/metadata.json) controls public page titles, descriptions and sitemap entries. Add an entry when adding an occasion.
 
