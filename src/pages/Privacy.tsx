@@ -6,7 +6,7 @@ const PrivacyPolicyPage: React.FC = () => {
     <MainLayout>
       <div className="policy">
         <h1>Privacy Policy</h1>
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">Last updated 24 December 2026</p>
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">Last updated 25 December 2026</p>
         <p className="mb-2">
           This Privacy Notice for Reactlyve ('<strong>we</strong>', '<strong>us</strong>', or '<strong>our</strong>') describes how and why we might access, collect, store, use, and/or share ('<strong>process</strong>') your personal information when you use our services ('<strong>Services</strong>'), including when you:
         </p>
@@ -130,12 +130,18 @@ const PrivacyPolicyPage: React.FC = () => {
         <p className="mb-2">
           <strong>Service Providers:</strong> We use AWS Rekognition to automatically moderate images and videos you upload. Your content may be shared with Amazon Web Services solely for this moderation process.
         </p>
+        <p className="mb-2">
+          <strong>Policy confirmations.</strong> If you choose to confirm the Terms of Use or
+          Acceptable Use Policy, AcceptThis records the policy, its version and a receipt ID.
+          We don’t send your Reactlyve account ID with the confirmation. These optional
+          confirmations are separate from your cookie choices and permission to record a reaction.
+        </p>
 
         <h2 id="cookies-and-tracking">5. DO WE USE COOKIES AND OTHER TRACKING TECHNOLOGIES?</h2>
         <p>
-          Reactlyve uses cookies to remember your theme, check Google sign-in requests and identify
-          your signed-in account. We use session storage in your browser tab to return you to the
-          page you requested after sign-in.
+          Reactlyve uses essential cookies to check Google sign-in requests and identify your
+          signed-in account. We use session storage in your browser tab to return you to the page
+          you requested after sign-in.
         </p>
         <p>
           When you start a reaction, we use local storage for a session ID and a record of whether
@@ -144,8 +150,15 @@ const PrivacyPolicyPage: React.FC = () => {
           no video or audio.
         </p>
         <p>
-          We load Usercentrics to manage consent settings. Google handles sign-in. These services
-          may use their own cookies or browser storage.
+          AcceptThis shows the cookie banner and remembers your choices in local storage for
+          up to 13 months. When you make or change a choice, we send AcceptThis a record of that
+          decision, including a random receipt ID, your region and language, and the policy version.
+          Google handles sign-in and may use its own cookies or browser storage.
+        </p>
+        <p>
+          We only save your light or dark mode preference in a cookie if you allow functional
+          cookies. Select <strong>Cookie settings</strong> in the footer to change your choices
+          at any time. Turning off functional cookies deletes the theme cookie.
         </p>
         <p className="mb-2">
           To the extent these online tracking technologies are deemed to be a 'sale'/'sharing' (which includes targeted advertising, as defined under the applicable laws) under applicable US state laws, you can opt out of these online tracking technologies by submitting a request as described below under section "DO UNITED STATES RESIDENTS HAVE SPECIFIC PRIVACY RIGHTS?"

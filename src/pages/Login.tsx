@@ -1,5 +1,6 @@
 import { Navigate, Link, useSearchParams } from 'react-router-dom';
 import GoogleAuthButton from '../components/auth/GoogleAuthButton';
+import PolicyConfirmations from '../components/common/PolicyConfirmations';
 import { useAuth } from '../context/AuthContext';
 import MainLayout from '../layouts/MainLayout';
 import { signInDestination } from '../utils/signInDestination';
@@ -30,13 +31,14 @@ export default function Login() {
           By signing in, you agree to our{' '}
           <Link className="font-semibold underline underline-offset-2" to="/terms">
             Terms of Service
-          </Link>{' '}
-          and{' '}
+          </Link>
+          . Read how we use your data in our{' '}
           <Link className="font-semibold underline underline-offset-2" to="/privacy">
             Privacy Policy
           </Link>
           .
         </p>
+        <PolicyConfirmations />
       </section>
     </MainLayout>
   );

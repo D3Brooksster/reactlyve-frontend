@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import toast from 'react-hot-toast';
 import { BILLING_EMAIL } from '../constants/contact';
 import Brand from './Brand';
 
@@ -17,6 +18,16 @@ export default function Footer() {
           <Link to="/privacy">Privacy Policy</Link>
           <Link to="/terms">Terms of Service</Link>
           <Link to="/cookie-policy">Cookie Policy</Link>
+          <button
+            type="button"
+            className="hover:underline"
+            onClick={() => {
+              if (window.AcceptThis) window.AcceptThis.openPreferences();
+              else toast.error('Cookie settings are unavailable. Please reload the page and try again.');
+            }}
+          >
+            Cookie settings
+          </button>
           <a href="mailto:support@reactlyve.com">Support</a>
           <a href={'mailto:' + BILLING_EMAIL}>Billing</a>
         </nav>

@@ -2,11 +2,29 @@ import React from 'react';
 import { render, fireEvent, act } from '@testing-library/react';
 import { ThemeProvider, useTheme } from '../ThemeContext';
 
+beforeEach(() => {
+  window.matchMedia = jest.fn().mockReturnValue({
+    matches: false,
+    addEventListener: jest.fn(),
+    removeEventListener: jest.fn(),
+  });
+});
+
 afterEach(() => {
+  delete window.AcceptThis;
   document.cookie = 'theme=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
   document.body.className = '';
   jest.restoreAllMocks();
 });
+
+function setFunctional(functional: boolean, status: 'saved' | 'pending' | 'changed' = 'saved') {
+  const event = window.AcceptThis ? 'acceptthis:change' : 'acceptthis:ready';
+  const state = { status, choices: { functional } };
+  window.AcceptThis = { getState: () => state, openPreferences: jest.fn() };
+  act(() => {
+    window.dispatchEvent(new CustomEvent(event, { detail: state }));
+  });
+}
 
 function TestComponent() {
   const { theme, toggleTheme } = useTheme();
@@ -14,7 +32,8 @@ function TestComponent() {
 }
 
 describe('ThemeProvider', () => {
-  it('applies stored dark theme to the body', () => {
+  it('applies the stored dark theme when consent has already been granted', () => {
+    setFunctional(true);
     document.cookie = 'theme=dark';
     render(
       <ThemeProvider>
@@ -22,6 +41,45 @@ describe('ThemeProvider', () => {
       </ThemeProvider>
     );
     expect(document.body.classList.contains('dark')).toBe(true);
+  });
+
+  it('ignores the cookie until the embed confirms a saved choice', () => {
+    document.cookie = 'theme=dark';
+    render(<ThemeProvider><TestComponent /></ThemeProvider>);
+    expect(document.body).toHaveClass('light');
+    setFunctional(true);
+    expect(document.body).toHaveClass('dark');
+    setFunctional(true, 'changed');
+    expect(document.cookie).not.toContain('theme=');
+  });
+
+  it('keeps the toggle usable without persistence and clears only the theme on withdrawal', () => {
+    document.cookie = 'token=example';
+    const { getByRole } = render(<ThemeProvider><TestComponent /></ThemeProvider>);
+    fireEvent.click(getByRole('button'));
+    expect(document.body).toHaveClass('dark');
+    expect(document.cookie).not.toContain('theme=');
+    setFunctional(false, 'pending');
+    setFunctional(false);
+    expect(document.cookie).not.toContain('theme=');
+    setFunctional(true);
+    expect(document.cookie).toContain('theme=dark');
+    fireEvent.click(getByRole('button'));
+    expect(document.cookie).toContain('theme=light');
+    setFunctional(false);
+    fireEvent.click(getByRole('button'));
+    expect(document.body).toHaveClass('dark');
+    expect(document.cookie).not.toContain('theme=');
+    expect(document.cookie).toContain('token=example');
+    document.cookie = 'token=; max-age=0; path=/';
+  });
+
+  it('discards a pre-migration theme when there is no current consent', () => {
+    document.cookie = 'theme=dark';
+    setFunctional(false, 'pending');
+    render(<ThemeProvider><TestComponent /></ThemeProvider>);
+    expect(document.body).toHaveClass('light');
+    expect(document.cookie).not.toContain('theme=');
   });
 
   it('toggles theme classes when toggleTheme is called', () => {

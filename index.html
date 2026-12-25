@@ -26,36 +26,23 @@
       content="default-src 'self'; script-src 'self' https: 'unsafe-inline' 'unsafe-eval'; style-src 'self' https: 'unsafe-inline'; img-src 'self' data: https: blob:; media-src 'self' https: blob:; connect-src 'self' https: ws:; base-uri 'self';"
     />
     <meta name="referrer" content="no-referrer" />
-    <script src="https://web.cmp.usercentrics.eu/modules/autoblocker.js"></script>
+    <script src="https://acceptthis.co.uk/src/guard.js"></script>
     <script
-      id="usercentrics-cmp"
-      src="https://web.cmp.usercentrics.eu/ui/loader.js"
-      data-settings-id="YLS0Vzglw3nmL-"
-      async
+      type="module"
+      src="https://acceptthis.co.uk/src/embed.mjs?domain=reactlyve.com&amp;purposes=functional&amp;position=bottom&amp;policy=1&amp;site=3b7e89a8-3c94-4bbd-a228-fb6d2475bdfb"
     ></script>
   </head>
   <body>
     <script>
-      function getCookie(name) {
-        const match = document.cookie.match(new RegExp('(^|;\\s*)' + name + '=([^;]*)'));
-        return match ? decodeURIComponent(match[2]) : null;
-      }
-      function setCookie(name, value, minutes) {
-        const expires = new Date(Date.now() + minutes * 60 * 1000).toUTCString();
-        document.cookie = name + '=' + encodeURIComponent(value) + '; expires=' + expires + '; path=/';
-      }
-
-      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      const systemTheme = prefersDark ? 'dark' : 'light';
-      const storedTheme = getCookie('theme');
-      const theme = storedTheme === 'light' || storedTheme === 'dark' ? storedTheme : systemTheme;
-      setCookie('theme', theme, 5);
-      document.body.classList.add(theme);
+      // ThemeProvider restores a saved preference once AcceptThis has confirmed consent.
+      document.body.classList.add(matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     </script>
+    <!-- The embed scans once, before React's lazy routes are guaranteed to exist. -->
+    <div id="policy-confirmations" hidden>
+      <div data-acceptthis-agreement="terms"></div>
+      <div data-acceptthis-agreement="acceptable"></div>
+    </div>
     <div class="app-container"></div>
-    <!-- The autoblocker script inserts a preload for this module using an
-         anonymous credentials mode. Add a matching crossorigin attribute so
-         the request credentials align and the browser uses the preload. -->
     <script type="module" src="/src/main.tsx" crossorigin></script>
   </body>
 </html>

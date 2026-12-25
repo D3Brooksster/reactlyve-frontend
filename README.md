@@ -258,13 +258,19 @@ The application expects a backend API at `http://localhost:8000/api`. Ensure the
 
 The `frame-ancestors` directive cannot be enforced through the `<meta>` tag included in `index.html`. Configure your backend server to send a `Content-Security-Policy` HTTP header that includes `frame-ancestors 'none';` (or any allowed origins). This header replaces the `<meta>` directive and ensures browsers block framing as intended.
 
-### Usercentrics Autoblocker preload warning
+### AcceptThis
 
-The Usercentrics autoblocker script injects a `rel="preload"` link for the Vite
-module bundle. Browsers expect the associated `<script>` tag to use the same
-credentials mode as this preload. The bundle is fetched anonymously, so the
-`index.html` script tag includes the `crossorigin` attribute to match and avoid
-"preload credentials mode does not match" warnings.
+The synchronous guard in `index.html` runs before the embed and the React bundle.
+Keep sign-in, reaction sessions and camera consent independent of optional cookies.
+`ThemeProvider` uses the five-minute theme cookie only after AcceptThis reports a
+saved Functional choice. Without it the toggle works in memory. To test withdrawal,
+open **Cookie settings** in the footer and turn off Functional.
+
+AcceptThis scans agreement placeholders once. The sign-in and profile pages reuse
+its controls for **Terms of use** and **Acceptable use policy** as each document
+is published for reactlyve.com. Unpublished controls stay hidden. Confirmations
+are optional. AcceptThis issues a receipt without a Reactlyve account reference.
+These controls do not enforce sign-up or grant permission to record a reaction.
 
 ## Key Custom Hooks
 

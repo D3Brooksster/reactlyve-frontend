@@ -6,12 +6,13 @@ export default function CookiePolicyPage() {
       <article className="policy">
         <h1>Cookie Policy</h1>
         <p className="text-sm text-neutral-600 dark:text-neutral-400">
-          Last updated 24 December 2026
+          Last updated 25 December 2026
         </p>
         <p id="what-are-cookies">
           Cookies are small pieces of information your browser saves and sends back to a website.
-          Reactlyve uses them for sign-in and display preferences. We also use browser storage to
-          remember where to take you after sign-in and whether you’ve started a reaction.
+          Reactlyve needs cookies for sign-in. With your permission, we also use a cookie to
+          remember your display preference. We use browser storage to remember where to take you
+          after sign-in and whether you’ve started a reaction.
         </p>
 
         <h2 id="why-do-we-use-cookies">Which cookies does Reactlyve use?</h2>
@@ -21,8 +22,9 @@ export default function CookiePolicyPage() {
               Display preference (<code>theme</code>)
             </dt>
             <dd>
-              Your choice of light or dark mode lasts five minutes. Loading the site or changing the
-              theme refreshes this cookie.
+              If you allow functional cookies, we remember your choice of light or dark mode for
+              five minutes. Without permission, we start with your device’s setting. You can still
+              switch modes, but your choice only lasts until you reload or close the page.
             </dd>
           </div>
           <div>
@@ -47,6 +49,11 @@ export default function CookiePolicyPage() {
 
         <h2 id="browser-storage">What else does my browser remember?</h2>
         <p>
+          <strong>Cookie choices.</strong> AcceptThis uses local storage in this browser to
+          remember your choices for up to 13 months. The record includes a random receipt ID,
+          the policy version, your region, the date you made your choices and the expiry date.
+        </p>
+        <p>
           <strong>After sign-in.</strong> We use session storage in this tab to remember which
           Reactlyve page you requested. We remove that entry when we read it after sign-in.
         </p>
@@ -64,11 +71,19 @@ export default function CookiePolicyPage() {
 
         <h2 id="other-services">Which other services are involved?</h2>
         <p>
-          Reactlyve loads Usercentrics to manage consent settings. If you sign in, you also visit
-          Google. These services may use their own cookies or browser storage.
+          AcceptThis displays the cookie banner and records a receipt when you make or change
+          your choices. The receipt includes your choices, any withdrawal of consent, the receipt
+          ID, your region and language, and the policy version.
+        </p>
+        <p>
+          If you sign in, you also visit Google. Google may use its own cookies or browser storage.
         </p>
 
         <h2 id="how-can-i-control-cookies">How can I manage my browser data?</h2>
+        <p>
+          Select <strong>Cookie settings</strong> in the footer at any time to change your choices.
+          If you turn off functional cookies, we delete the theme cookie.
+        </p>
         <p id="how-can-i-control-cookies-on-my-browser">
           Use your browser’s privacy settings to block or clear cookies and site data. Blocking
           cookies may prevent sign-in or reset your display preference. If local storage is

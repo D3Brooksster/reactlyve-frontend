@@ -10,6 +10,7 @@ import { formatDateTime } from '../utils/formatters';
 import Button from '../components/common/Button';
 import Modal from '../components/common/Modal';
 import LoadingSpinner from '../components/common/LoadingSpinner';
+import PolicyConfirmations from '../components/common/PolicyConfirmations';
 import DashboardLayout from '../layouts/DashboardLayout';
 
 function Usage({ label, used, limit }: { label: string; used: number; limit: number | null }) {
@@ -187,6 +188,8 @@ export default function ProfilePage() {
               </div>
             </section>
           </div>
+
+          <PolicyConfirmations />
 
           <section className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-neutral-200 pt-6 dark:border-neutral-700">
             <div>

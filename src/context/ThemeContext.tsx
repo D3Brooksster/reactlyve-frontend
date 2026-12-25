@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useState } from 'react';
-import { getCookie, setCookie } from '../utils/cookies';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useFunctionalConsent } from '../hooks/useFunctionalConsent';
+import { deleteCookie, getCookie, setCookie } from '../utils/cookies';
 
 type Theme = 'light' | 'dark';
 
@@ -11,38 +12,33 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(() => {
-    const prefersDark =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const functional = useFunctionalConsent();
+  const [systemTheme, setSystemTheme] = useState<Theme>(() =>
+    window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  );
+  const [selection, setSelection] = useState<Theme | null>(null);
+  const stored = useMemo(() => {
+    if (!functional) return null;
+    const value = getCookie('theme');
+    return value === 'dark' || value === 'light' ? value : null;
+  }, [functional]);
+  const theme = selection ?? stored ?? systemTheme;
 
-    const systemTheme: Theme = prefersDark ? 'dark' : 'light';
-
-    const storedTheme = getCookie('theme');
-    if (storedTheme === 'dark' || storedTheme === 'light') {
-      return storedTheme as Theme;
-    }
-
-    return systemTheme;
-  });
-
-  const [hasUserPreference, setHasUserPreference] = useState(() => {
-    const storedTheme = getCookie('theme');
-    return storedTheme === 'dark' || storedTheme === 'light';
-  });
-
-  useEffect(() => {
-    setCookie('theme', theme, 5); // refresh cookie on every load/change
+  useLayoutEffect(() => {
     document.body.classList.remove('light', 'dark');
     document.body.classList.add(theme);
   }, [theme]);
 
   useEffect(() => {
-    if (hasUserPreference) return;
+    if (functional) setCookie('theme', theme, 5);
+    else if (functional === false) deleteCookie('theme');
+  }, [functional, theme]);
 
+  useEffect(() => {
+    if (!window.matchMedia) return;
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
     const handleChange = (e: MediaQueryListEvent) => {
-      setTheme(e.matches ? 'dark' : 'light');
+      setSystemTheme(e.matches ? 'dark' : 'light');
     };
 
     if (typeof mediaQuery.addEventListener === 'function') {
@@ -58,11 +54,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         mediaQuery.removeListener(handleChange);
       }
     };
-  }, [hasUserPreference]);
+  }, []);
 
   const toggleTheme = () => {
-    setHasUserPreference(true);
-    setTheme(prevTheme => (prevTheme === 'light' ? 'dark' : 'light'));
+    setSelection(theme === 'light' ? 'dark' : 'light');
   };
 
   return (
