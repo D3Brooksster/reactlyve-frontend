@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type Dispatch, useState } from 'react';
 import { isAxiosError } from 'axios';
 import toast from 'react-hot-toast';
 import { plans } from '../../marketing/plans';
@@ -10,7 +10,7 @@ import Modal from '../common/Modal';
 
 interface PlanDialogProps {
   user: User;
-  onUpdate: (updated: User) => void;
+  onUpdate: Dispatch<User>;
   onClose: () => void;
 }
 
