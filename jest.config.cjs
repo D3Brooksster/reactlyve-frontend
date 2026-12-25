@@ -1,13 +1,17 @@
 module.exports = {
   preset: 'ts-jest',
-  testEnvironment: 'jsdom',
+  testEnvironment: '<rootDir>/jest.environment.cjs',
   transform: {
     '^.+\\.(ts|tsx)$': ['ts-jest', {
       tsconfig: 'tsconfig.app.json', // Point to the config with actual compiler options
       babelConfig: false, // Do not use babel if ts-jest is handling transpilation
     }],
-    '^.+\\.(js|jsx)$': 'babel-jest', // If you have JS files to transpile, ensure babel-jest is configured
+    '^.+\\.(js|jsx)$': ['babel-jest', {
+      presets: [['@babel/preset-env', { targets: { node: 'current' } }]],
+    }],
   },
+  // uuid 14 ships ES modules. Keep the other installed packages untransformed.
+  transformIgnorePatterns: ['node_modules/(?!uuid/)'],
   setupFilesAfterEnv: ['@testing-library/jest-dom'],
   moduleNameMapper: {
     // Mock CSS imports (if you import CSS files directly in your components)
