@@ -1,7 +1,31 @@
+import { lazy, useEffect, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { signInDestination } from '../../utils/signInDestination';
 import LoadingSpinner from '../common/LoadingSpinner';
+
+const AccountAgreements = lazy(() => import('../../pages/Signup'));
+
+function PolicyGate({ required }: { required: boolean }) {
+  const { refreshProfile } = useAuth();
+  const [opened, setOpened] = useState(!required);
+  useEffect(() => {
+    if (!required) setOpened(true);
+  }, [required]);
+
+  // Keep an open editor mounted if an API request discovered a newer policy.
+  // A first visit must finish review before any protected content is requested.
+  return (
+    <>
+      {required && <AccountAgreements onReviewed={refreshProfile} />}
+      {(opened || !required) && (
+        <div hidden={required}>
+          <Outlet />
+        </div>
+      )}
+    </>
+  );
+}
 
 interface ProtectedRouteProps {
   requireAdmin?: boolean;
@@ -35,8 +59,13 @@ const ProtectedRoute = ({ requireAdmin = false }: ProtectedRouteProps) => {
     return <Navigate to="/dashboard" replace />;
   }
 
-  // If authenticated and proper role, render children
-  return <Outlet />;
+  if (location.pathname === '/profile') return <Outlet />;
+  return (
+    <PolicyGate
+      key={user.id + location.pathname}
+      required={user.policyReview === 'required' || user.policyReview === 'unavailable'}
+    />
+  );
 };
 
 export default ProtectedRoute;

@@ -4,6 +4,8 @@ export const API_BASE_URL = import.meta.env.VITE_API_URL || 'https://api.reactly
 // Auth Routes
 export const AUTH_ROUTES = {
   GOOGLE: `${API_BASE_URL}/auth/google`,
+  SIGNUP: `${API_BASE_URL}/auth/signup`,
+  AGREEMENTS: `${API_BASE_URL}/auth/agreements`,
   USER: `${API_BASE_URL}/auth/user`,
   LOGOUT: `${API_BASE_URL}/auth/logout`,
 };

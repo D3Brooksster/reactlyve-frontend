@@ -1,0 +1,282 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import Button from '../components/common/Button';
+import { AUTH_ROUTES } from '../components/constants/apiRoutes';
+import MainLayout from '../layouts/MainLayout';
+
+const site = '3b7e89a8-3c94-4bbd-a228-fb6d2475bdfb';
+const names = { terms: 'Terms of Use', acceptable: 'Acceptable Use Policy' };
+type Kind = keyof typeof names;
+type Policy = { kind: Kind; version: number; emailRequired?: true };
+type SignupDetails = { challenge: string; policies: Policy[] };
+
+function validDetails(data: SignupDetails, reviewing: boolean) {
+  return (
+    typeof data?.challenge === 'string' &&
+    data.challenge.length > 0 &&
+    Array.isArray(data.policies) &&
+    data.policies.length > 0 &&
+    (reviewing || data.policies.some(policy => policy.kind === 'terms')) &&
+    new Set(data.policies.map(policy => policy.kind)).size === data.policies.length &&
+    data.policies.every(
+      policy =>
+        (policy.kind === 'terms' || policy.kind === 'acceptable') &&
+        (policy.emailRequired === undefined || policy.emailRequired === true) &&
+        Object.keys(policy).every(key => ['kind', 'version', 'emailRequired'].includes(key)) &&
+        Number.isSafeInteger(policy.version) &&
+        policy.version > 0
+    )
+  );
+}
+
+export default function AccountAgreements({ onReviewed }: { onReviewed?: () => Promise<boolean> }) {
+  const reviewing = !!onReviewed;
+  const endpoint = reviewing ? AUTH_ROUTES.AGREEMENTS : AUTH_ROUTES.SIGNUP;
+  const [details, setDetails] = useState<SignupDetails>();
+  const [checked, setChecked] = useState<Kind[]>([]);
+  const [pending, setPending] = useState<'submit' | 'cancel'>();
+  const [error, setError] = useState('');
+  const [expired, setExpired] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const result = await fetch(endpoint, {
+          credentials: 'include',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        if (result.status === 401) {
+          setExpired(true);
+          return;
+        }
+        if (!result.ok) throw new Error();
+        const data: SignupDetails = await result.json();
+        if (controller.signal.aborted) return;
+        if (onReviewed && Array.isArray(data?.policies) && data.policies.length === 0) {
+          await onReviewed();
+          if (!controller.signal.aborted) setError('Please reload to check your account status.');
+          return;
+        }
+        if (!validDetails(data, reviewing)) throw new Error();
+        if (!controller.signal.aborted) setDetails(data);
+      } catch {
+        if (!controller.signal.aborted)
+          setError('We couldn’t load the current policies. Please try again.');
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [attempt, endpoint, onReviewed, reviewing]);
+
+  const agreed = details?.policies.every(policy => checked.includes(policy.kind));
+  async function finish(action: 'submit' | 'cancel') {
+    if (
+      pending ||
+      !details ||
+      (action === 'submit' && !agreed) ||
+      (reviewing && action === 'cancel')
+    )
+      return;
+    setPending(action);
+    setError('');
+    try {
+      const body =
+        action === 'submit'
+          ? {
+              challenge: details.challenge,
+              agreements: details.policies.map(p => ({ ...p, agreed: true })),
+            }
+          : { challenge: details.challenge };
+      const response = await fetch(endpoint, {
+        method: action === 'submit' ? 'POST' : 'DELETE',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (response.status === 401) {
+        setExpired(true);
+        return;
+      }
+      if (response.status === 409 || response.status === 400) {
+        setChecked([]);
+        setDetails(undefined);
+        setError('Your session or a policy has changed. Reload and review the current versions.');
+        return;
+      }
+      if (!response.ok) throw new Error();
+      if (action === 'cancel') {
+        window.location.replace('/login');
+        return;
+      }
+      if ((await response.json()).success !== true) throw new Error();
+      if (onReviewed) {
+        setDetails(undefined);
+        await onReviewed();
+        setError('Please reload to check your account status.');
+        return;
+      }
+      // Load the newly issued session before restoring the original destination.
+      window.location.replace('/auth/success');
+    } catch {
+      if (reviewing) {
+        setDetails(undefined);
+        setChecked([]);
+        setError(
+          'We couldn’t verify every agreement. Reload to check which policies still need review.'
+        );
+        return;
+      }
+      setError(
+        action === 'cancel'
+          ? 'We couldn’t cancel signup. Please try again.'
+          : 'We couldn’t confirm your signup. Please try again.'
+      );
+    } finally {
+      setPending(undefined);
+    }
+  }
+
+  return (
+    <MainLayout className="flex items-center justify-center px-4 py-14">
+      <section className="card w-full max-w-lg sm:px-10 sm:py-10">
+        <img className="mb-5" width="48" height="48" alt="" src="/reactlyve.svg" />
+        <h1 className="text-3xl font-extrabold">
+          {reviewing ? 'Review our policies' : 'Create your Reactlyve account'}
+        </h1>
+        {expired ? (
+          <p role="alert" className="mt-4">
+            This session has expired.{' '}
+            <a className="font-bold underline" href="/login">
+              Sign in again
+            </a>
+          </p>
+        ) : details ? (
+          <form
+            onSubmit={event => {
+              event.preventDefault();
+              void finish('submit');
+            }}
+          >
+            <fieldset className="my-6 space-y-4" disabled={!!pending}>
+              <legend className="mb-2">
+                {reviewing
+                  ? 'To continue, review the versions you haven’t accepted yet.'
+                  : 'Read and accept each policy to create your account.'}
+              </legend>
+              {details.policies.map(({ kind, version, emailRequired }) => (
+                <div key={kind} className="flex items-start gap-3">
+                  <input
+                    id={kind}
+                    type="checkbox"
+                    required
+                    className="mt-0.5 size-5 shrink-0 rounded border-neutral-300 text-primary-600"
+                    aria-describedby={`${kind}-disclosure`}
+                    checked={checked.includes(kind)}
+                    onChange={event =>
+                      setChecked(
+                        event.target.checked
+                          ? [...checked, kind]
+                          : checked.filter(key => key !== kind)
+                      )
+                    }
+                  />
+                  <div>
+                    <label htmlFor={kind} className="cursor-pointer font-semibold">
+                      I agree to the {names[kind]}.
+                    </label>
+                    <a
+                      href={`https://api.acceptthis.co.uk/p/${site}/${kind}?area=*&lang=en&source=${version}&v=${version}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Read ${names[kind]}, version ${version} (opens in a new tab)`}
+                      className="mt-1 block w-fit text-sm underline underline-offset-2"
+                    >
+                      Read version {version}
+                    </a>
+                    <p
+                      id={`${kind}-disclosure`}
+                      className="mt-2 text-sm leading-5 text-neutral-600 dark:text-neutral-300"
+                    >
+                      {emailRequired
+                        ? 'When you submit, we send your account email address to AcceptThis to create a customer reference specific to Reactlyve. This does not sign you up for marketing.'
+                        : 'We send AcceptThis a random reference for your account.'}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </fieldset>
+            <p className="mb-5 text-sm leading-6 text-neutral-600 dark:text-neutral-300">
+              AcceptThis records each agreement when you submit this form. We keep the receipts with
+              your account. Read our{' '}
+              <Link to="/privacy" target="_blank" className="font-semibold underline">
+                Privacy Notice
+              </Link>
+              .
+            </p>
+            {error && (
+              <p role="alert" className="mb-4 text-sm">
+                {error}
+              </p>
+            )}
+            <Button
+              type="submit"
+              fullWidth
+              disabled={!agreed || !!pending}
+              isLoading={pending === 'submit'}
+            >
+              {reviewing ? 'Accept and continue' : 'Create account'}
+            </Button>
+            {!reviewing && (
+              <Button
+                type="button"
+                variant="ghost"
+                fullWidth
+                className="mt-2"
+                disabled={!!pending}
+                isLoading={pending === 'cancel'}
+                onClick={() => void finish('cancel')}
+              >
+                Cancel signup
+              </Button>
+            )}
+          </form>
+        ) : error ? (
+          <div className="mt-5">
+            <p role="alert">{error}</p>
+            <Button
+              className="mt-4"
+              onClick={() => {
+                setError('');
+                setAttempt(n => n + 1);
+              }}
+            >
+              Reload policies
+            </Button>
+            {!reviewing && (
+              <Link className="ml-4 underline" to="/">
+                Leave signup
+              </Link>
+            )}
+          </div>
+        ) : (
+          <p className="mt-5" role="status">
+            Loading the current policies…
+          </p>
+        )}
+        {reviewing && (
+          <p className="mt-5 text-sm">
+            You can still{' '}
+            <Link to="/profile" className="font-semibold underline">
+              manage or delete your account
+            </Link>{' '}
+            without accepting.
+          </p>
+        )}
+      </section>
+    </MainLayout>
+  );
+}

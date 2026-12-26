@@ -70,7 +70,7 @@ export default function About() {
           <p className="border-t border-neutral-200 pt-6 dark:border-neutral-700">
             Read our{' '}
             <Link to="/privacy" className="font-semibold underline">
-              Privacy Policy
+              Privacy Notice
             </Link>{' '}
             or{' '}
             <a className="font-semibold underline" href="mailto:support@reactlyve.com">

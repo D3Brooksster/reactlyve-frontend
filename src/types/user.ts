@@ -10,6 +10,7 @@ export interface User {
     specialOccasionCredits?: number;
     lastLogin: string; // Changed from last_login
     blocked: boolean;
+    policyReview?: 'current' | 'required' | 'unavailable';
     createdAt?: string;
     updatedAt?: string;
     maxMessagesPerMonth: number | null;

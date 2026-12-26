@@ -40,6 +40,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const pendingRefresh = useRef(0);
+  useEffect(() => {
+    // The server can discover a new policy while a signed-in tab is open.
+    function requireReview() {
+      pendingRefresh.current++;
+      setUser(current => current && { ...current, policyReview: 'required' });
+    }
+    window.addEventListener('reactlyve:policy-review', requireReview);
+    return () => window.removeEventListener('reactlyve:policy-review', requireReview);
+  }, []);
   const userId = user?.id;
   const refreshProfile = useCallback(async () => {
     if (!userId) return false;

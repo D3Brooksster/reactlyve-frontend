@@ -101,7 +101,11 @@ export default function Pricing() {
           ))}
         </div>
         <p className="mt-6 text-center text-sm text-neutral-600 dark:text-neutral-300">
-          “I’m interested” opens your email app. For plan or billing questions, email{' '}
+          “I’m interested” opens your email app. Read the{' '}
+          <Link to="/subscription-terms" className="font-bold underline underline-offset-2">
+            Subscription Terms
+          </Link>{' '}
+          or send billing questions to{' '}
           <a href={'mailto:' + BILLING_EMAIL} className="font-bold underline underline-offset-2">
             {BILLING_EMAIL}
           </a>
@@ -112,7 +116,7 @@ export default function Pricing() {
             <h2 className="text-xl font-bold">What’s included for free?</h2>
             <p className="mt-2 leading-relaxed text-neutral-600 dark:text-neutral-300">
               Add a photo or video, choose a reusable or one-time link and save reactions from your
-              dashboard. The Free allowance is fixed. Plus and Creator renew monthly. A Special
+              dashboard. The Free allowance is fixed. Plus and Creator allowances reset monthly. A Special
               Occasion credit gives one message its own allowance of ten reactions.{' '}
               {user && (
                 <Link className="underline" to="/profile">

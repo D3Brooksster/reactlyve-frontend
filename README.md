@@ -266,11 +266,41 @@ Keep sign-in, reaction sessions and camera consent independent of optional cooki
 saved Functional choice. Without it the toggle works in memory. To test withdrawal,
 open **Cookie settings** in the footer and turn off Functional.
 
-AcceptThis scans agreement placeholders once. The sign-in and profile pages reuse
-its controls for **Terms of use** and **Acceptable use policy** as each document
-is published for reactlyve.com. Unpublished controls stay hidden. Confirmations
-are optional. AcceptThis issues a receipt without a Reactlyve account reference.
-These controls do not enforce sign-up or grant permission to record a reaction.
+Edit the six English global policies in the [AcceptThis policy library](https://acceptthis.co.uk/#account/3b7e89a8-3c94-4bbd-a228-fb6d2475bdfb/library).
+Publish Markdown there to update the hosted copies and the Reactlyve pages.
+There are no policy bodies in the app bundle. The public API reads the published
+article, version and date and caches the response for up to one minute. The
+frontend sanitises the article, links to the original and can display a labelled
+in-memory copy for up to five minutes during a temporary outage. A 404 clears it.
+
+| Page | AcceptThis kind | Email matching |
+| --- | --- | --- |
+| /terms | terms | Signup and later reviews |
+| /acceptable-use | acceptable | Signup and later reviews |
+| /privacy | privacy | Off |
+| /cookie-policy | cookies | Off |
+| /ai-use | ai | Off |
+| /subscription-terms | subscription | Paid order confirmations only |
+
+The optional profile controls appear only when required agreement checks are
+disabled. To request a paid order confirmation, use the Subscription Terms
+confirmation link in **Share and track**. Viewing a policy never confirms it.
+
+The separate `/signup` page is for new Google users when the backend requires
+agreements. The backend supplies the exact published versions, checks the
+submitted choices and records them with AcceptThis before it issues a session.
+Existing users sign in as usual. For protected features the backend checks
+which published versions they have accepted and asks only for missing or
+updated agreements. Changing email matching also prompts review. When required,
+the backend supplies the account email to AcceptThis after the user explicitly
+agrees. Profile access and sign-out remain available. Recording
+and optional cookies remain separate.
+
+Deploy this frontend before enabling the backend setting. Publish **Terms of use**
+and **Acceptable use policy** in AcceptThis for reactlyve.com, verify the public
+links, then set `ACCEPTTHIS_SIGNUP_POLICIES=terms,acceptable` on the backend.
+Use `terms` for Terms of use alone. Leave it unset while preparing drafts.
+When enabled, unavailable policies or missing receipts prevent new signups.
 
 ## Key Custom Hooks
 

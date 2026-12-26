@@ -7,6 +7,30 @@
     "title": "Free messages and plan options | Reactlyve",
     "description": "Start with three free surprise messages and up to three reactions per message. See what's included and compare monthly plans and one-off messages available by request."
   },
+  "/terms": {
+    "title": "Terms of Use | Reactlyve",
+    "description": "Read the terms for creating a Reactlyve account, sharing surprises and recording reactions."
+  },
+  "/privacy": {
+    "title": "Privacy Notice | Reactlyve",
+    "description": "Find out how Reactlyve handles your personal information, messages and recordings, and how to exercise your privacy rights."
+  },
+  "/cookie-policy": {
+    "title": "Cookie Policy | Reactlyve",
+    "description": "Learn how Reactlyve uses cookies and browser storage for sign-in, reactions and display preferences, and how to change your choices."
+  },
+  "/acceptable-use": {
+    "title": "Acceptable Use Policy | Reactlyve",
+    "description": "Read the rules for sharing content and handling recordings on Reactlyve, and find out how to report misuse."
+  },
+  "/ai-use": {
+    "title": "AI Use Notice | Reactlyve",
+    "description": "Learn how Reactlyve uses automated checks to moderate content and how to request a review."
+  },
+  "/subscription-terms": {
+    "title": "Subscription Terms | Reactlyve",
+    "description": "Read the terms for paid Reactlyve plans and one-off messages, including how renewals and cancellations work."
+  },
   "/occasions": {
     "title": "Surprise message ideas for every occasion | Reactlyve",
     "description": "Find a personal way to share a birthday wish, reveal a gift or surprise someone far away with a note, photo or video."

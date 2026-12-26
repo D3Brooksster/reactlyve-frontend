@@ -189,7 +189,16 @@ export default function ProfilePage() {
             </section>
           </div>
 
-          <PolicyConfirmations />
+          {!profile.policyReview ? (
+            <PolicyConfirmations />
+          ) : profile.policyReview !== 'current' ? (
+            <section className="mt-6 border-t border-neutral-200 pt-5 dark:border-neutral-700">
+              <h2 className="font-semibold">Account policies</h2>
+              <Link className="mt-2 inline-block underline" to="/dashboard">
+                Review the policies needed to continue
+              </Link>
+            </section>
+          ) : null}
 
           <section className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-neutral-200 pt-6 dark:border-neutral-700">
             <div>

@@ -19,6 +19,11 @@ const api = axios.create({
 api.interceptors.response.use(
   response => response,
   error => {
+    const code = error.response?.data?.code;
+    if (code === 'POLICY_REVIEW_REQUIRED' || code === 'POLICY_REVIEW_UNAVAILABLE') {
+      window.dispatchEvent(new Event('reactlyve:policy-review'));
+      return Promise.reject(error);
+    }
     let errorMessage = GENERAL_ERRORS.SOMETHING_WENT_WRONG;
 
     if (error.code === 'ECONNABORTED' || error.message?.includes('timeout')) {

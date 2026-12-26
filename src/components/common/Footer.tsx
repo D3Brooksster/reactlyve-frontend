@@ -6,17 +6,30 @@ import Brand from './Brand';
 export default function Footer() {
   return (
     <footer className="border-t border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900">
-      <div className="page-width flex flex-col items-center gap-5 py-8 text-sm text-neutral-600 xl:flex-row xl:justify-between dark:text-neutral-300">
-        <Brand />
+      <div className="page-width py-8 text-sm text-neutral-600 dark:text-neutral-300">
+        <div className="flex flex-col items-center justify-between gap-5 md:flex-row">
+          <Brand />
+          <nav
+            aria-label="Footer"
+            className="flex flex-wrap justify-center gap-x-6 gap-y-3 font-medium [&_a:hover]:underline"
+          >
+            <Link to="/occasions">Occasions</Link>
+            <Link to="/pricing">Pricing</Link>
+            <Link to="/about">About</Link>
+            <a href="mailto:support@reactlyve.com">Support</a>
+            <a href={'mailto:' + BILLING_EMAIL}>Billing</a>
+          </nav>
+          <span>© {new Date().getFullYear()} Reactlyve</span>
+        </div>
         <nav
-          aria-label="Footer"
-          className="flex flex-wrap justify-center gap-x-6 gap-y-3 font-medium [&_a:hover]:underline"
+          aria-label="Policies and cookie settings"
+          className="mt-5 flex flex-wrap justify-center gap-x-6 gap-y-3 border-t border-neutral-200 pt-5 dark:border-neutral-700 [&_a:hover]:underline"
         >
-          <Link to="/occasions">Occasions</Link>
-          <Link to="/pricing">Pricing</Link>
-          <Link to="/about">About</Link>
-          <Link to="/privacy">Privacy Policy</Link>
-          <Link to="/terms">Terms of Service</Link>
+          <Link to="/terms">Terms of Use</Link>
+          <Link to="/acceptable-use">Acceptable Use Policy</Link>
+          <Link to="/subscription-terms">Subscription Terms</Link>
+          <Link to="/privacy">Privacy Notice</Link>
+          <Link to="/ai-use">AI Use Notice</Link>
           <Link to="/cookie-policy">Cookie Policy</Link>
           <button
             type="button"
@@ -28,10 +41,7 @@ export default function Footer() {
           >
             Cookie settings
           </button>
-          <a href="mailto:support@reactlyve.com">Support</a>
-          <a href={'mailto:' + BILLING_EMAIL}>Billing</a>
         </nav>
-        <span>© {new Date().getFullYear()} Reactlyve</span>
       </div>
     </footer>
   );

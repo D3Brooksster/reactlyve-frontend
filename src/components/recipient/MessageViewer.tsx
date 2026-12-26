@@ -594,21 +594,26 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
                   )}
                 </form>
               )}
-              <p className="mt-3 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
-                By starting, you agree to the{' '}
-                <Link to="/terms" className="underline">
-                  Terms and Conditions
+              <nav
+                aria-label="Recording and privacy policies"
+                className="mt-3 flex flex-wrap justify-center gap-x-3 gap-y-1.5 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400 [&_a]:underline"
+              >
+                <Link to="/terms" target="_blank" rel="noopener noreferrer">
+                  Terms of Use
                 </Link>
-                ,{' '}
-                <Link to="/privacy" className="underline">
-                  Privacy Policy
-                </Link>{' '}
-                and{' '}
-                <Link to="/cookie-policy" className="underline">
+                <Link to="/acceptable-use" target="_blank" rel="noopener noreferrer">
+                  Acceptable Use Policy
+                </Link>
+                <Link to="/privacy" target="_blank" rel="noopener noreferrer">
+                  Privacy Notice
+                </Link>
+                <Link to="/ai-use" target="_blank" rel="noopener noreferrer">
+                  AI Use Notice
+                </Link>
+                <Link to="/cookie-policy" target="_blank" rel="noopener noreferrer">
                   Cookie Policy
                 </Link>
-                .
-              </p>
+              </nav>
             </>
           )}
         </section>
