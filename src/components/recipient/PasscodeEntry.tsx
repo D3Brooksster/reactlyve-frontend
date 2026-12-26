@@ -1,45 +1,45 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { LockKeyhole, Eye, EyeOff, ArrowRight } from 'lucide-react';
 import { classNames } from '../../utils/classNames';
+import { useRetryAfter } from '../../hooks/useRetryAfter';
 import Button from '../common/Button';
 import Input from '../common/Input';
 
 interface PasscodeEntryProps {
   onSubmitPasscode: (passcode: string) => Promise<boolean>;
-  maxAttempts?: number;
   className?: string;
 }
 
-const PasscodeEntry = ({ onSubmitPasscode, maxAttempts = 5, className }: PasscodeEntryProps) => {
+const PasscodeEntry = ({ onSubmitPasscode, className }: PasscodeEntryProps) => {
   const [passcode, setPasscode] = useState('');
-  const [attemptsLeft, setAttemptsLeft] = useState(maxAttempts);
+  const { retryLabel, handleRateLimit } = useRetryAfter();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const disabled = isSubmitting || !!retryLabel;
   const [visible, setVisible] = useState(false);
   const [error, setError] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!isSubmitting && attemptsLeft > 0) inputRef.current?.focus();
-  }, [isSubmitting, attemptsLeft]);
+    if (!disabled) inputRef.current?.focus();
+  }, [disabled]);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (isSubmitting || attemptsLeft <= 0 || !passcode.trim()) return;
+    if (disabled || !passcode.trim()) return;
 
     setIsSubmitting(true);
     setError('');
     try {
       if (await onSubmitPasscode(passcode)) return;
-      const remaining = attemptsLeft - 1;
-      setAttemptsLeft(remaining);
       setPasscode('');
-      setError(
-        remaining > 0
-          ? `Incorrect passcode. You have ${remaining} ${remaining === 1 ? 'attempt' : 'attempts'} left.`
-          : 'Too many failed attempts. Please try again later.'
-      );
-    } catch {
-      setError('We couldn’t check your passcode. Check your connection and try again.');
+      setError('Incorrect passcode. Please try again.');
+    } catch (error) {
+      if (handleRateLimit(error)) {
+        setPasscode('');
+        setVisible(false);
+      } else {
+        setError('We couldn’t check your passcode. Check your connection and try again.');
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -69,9 +69,9 @@ const PasscodeEntry = ({ onSubmitPasscode, maxAttempts = 5, className }: Passcod
               setPasscode(event.target.value);
               setError('');
             }}
-            error={error}
+            error={retryLabel ? 'Too many attempts. Please wait before trying again.' : error}
             placeholder="Enter passcode"
-            disabled={isSubmitting || attemptsLeft <= 0}
+            disabled={disabled}
             maxLength={20}
             autoComplete="off"
             autoCapitalize="off"
@@ -91,11 +91,11 @@ const PasscodeEntry = ({ onSubmitPasscode, maxAttempts = 5, className }: Passcod
         <Button
           type="submit"
           isLoading={isSubmitting}
-          disabled={!passcode.trim() || attemptsLeft <= 0}
+          disabled={!passcode.trim() || disabled}
           rightIcon={<ArrowRight size={18} />}
           fullWidth
         >
-          {isSubmitting ? 'Verifying…' : 'Submit passcode'}
+          {retryLabel || (isSubmitting ? 'Verifying…' : 'Submit passcode')}
         </Button>
       </form>
     </section>

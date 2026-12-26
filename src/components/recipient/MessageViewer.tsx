@@ -17,6 +17,7 @@ import { normalizeMessage } from '../../utils/normalizeKeys';
 import { reactionsApi, repliesApi } from '../../services/api';
 import { getTransformedCloudinaryUrl } from '../../utils/mediaHelpers';
 import { MESSAGE_ERRORS, REACTION_ERRORS } from '../constants/errorMessages';
+import { useRetryAfter } from '../../hooks/useRetryAfter';
 
 type RecordedReaction = { id: string; blob: Blob };
 type LinkSession = { id: string; started: boolean };
@@ -65,6 +66,7 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
   const [mediaRetryCount, setMediaRetryCount] = useState(0);
 
   const [isStarting, setIsStarting] = useState(false);
+  const { retryLabel, handleRateLimit } = useRetryAfter();
   const [previewEnabled, setPreviewEnabled] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
@@ -209,7 +211,8 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
   };
 
   const canStart =
-    consent && cameraReady && recipientName.trim() && !isStarting && !reactionId && !mediaUnavailable;
+    consent && cameraReady && recipientName.trim() &&
+    !isStarting && !reactionId && !mediaUnavailable && !retryLabel;
 
   const handleStartReaction = async () => {
     if (!canStart || startInFlight.current) return;
@@ -235,6 +238,7 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
       saveSession(sessionKey, { id: session.id, started: true });
       setReactionId(res.data.reactionId);
     } catch (error) {
+      if (handleRateLimit(error)) return;
       const response = isAxiosError(error) ? error.response : undefined;
       const detail = String(response?.data?.error ?? '');
       if (response?.status === 409 && response.data?.code === 'REACTION_ALREADY_STARTED') {
@@ -561,9 +565,9 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
                       I can’t re-record or delete it.
                     </span>
                   </label>
-                  {sessionError && (
+                  {(sessionError || retryLabel) && (
                     <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">
-                      {sessionError}
+                      {retryLabel ? 'Too many attempts. Please wait before trying again.' : sessionError}
                     </p>
                   )}
                   <Button
@@ -574,7 +578,7 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
                     className="mt-4"
                     fullWidth
                   >
-                    Start Reaction
+                    {retryLabel || 'Start Reaction'}
                   </Button>
                   {cameraReady && (
                     <Button

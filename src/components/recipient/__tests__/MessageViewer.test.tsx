@@ -124,6 +124,29 @@ it('lets recipients leave preview without starting a reaction or consuming the l
   expect(reactionsApi.init).not.toHaveBeenCalled();
 });
 
+it('respects Retry-After when starting a reaction without consuming the link', async () => {
+  await openMessage();
+  (reactionsApi.init as jest.Mock).mockRejectedValueOnce({
+    isAxiosError: true, response: { status: 429, headers: { 'retry-after': '3' } },
+  });
+  fireEvent.change(screen.getByLabelText(/say hello/i), { target: { value: 'Sam' } });
+  fireEvent.click(screen.getByRole('checkbox'));
+  const start = screen.getByRole('button', { name: 'Start Reaction' });
+  jest.useFakeTimers();
+  try {
+    await act(async () => { fireEvent.click(start); });
+    expect(start).toHaveTextContent('Try again in 3 seconds');
+    expect(start).toBeDisabled();
+    expect(screen.queryByText('Finish recording')).toBeNull();
+    act(() => { jest.advanceTimersByTime(3000); });
+    expect(start).toBeEnabled();
+    expect(reactionsApi.init).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(localStorage.getItem(localStorage.key(0)!)!).started).toBe(false);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('protects the same recording on Back and when switching links until upload succeeds', async () => {
   // jsdom does not implement the Request constructor used for router navigations.
   if (!globalThis.Request) {

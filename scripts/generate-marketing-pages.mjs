@@ -17,7 +17,7 @@ function escapeHtml(value) {
 
 const rewrites = [];
 for (const [path, page] of Object.entries(pages)) {
-  // index.html also serves every private share link. Never give it a canonical URL.
+  // The shared SPA shell should never carry a canonical URL for a different page.
   const url = origin + path;
   const title = escapeHtml(page.title);
   const description = escapeHtml(page.description);
@@ -39,13 +39,31 @@ for (const [path, page] of Object.entries(pages)) {
   await writeFile(file, template.replace(metadata, () => block.join('\n    ')));
 }
 
+// serve-handler attaches headers to the resolved file. Keep private routes on a
+// separate shell so noindex and no-store never spill over to the homepage.
+const shell = await readFile('dist/index.html', 'utf8');
+await writeFile('dist/private.html', shell.replace('</head>', '<meta name="robots" content="noindex, noarchive" />\n  </head>'));
+
 // serve -s overrides clean URLs with a blanket rewrite, so resolve public pages first.
 // Private IDs may contain dots. Leave the rewritten HTML files out of the SPA fallback.
 rewrites.push(
-  { source: '/:prefix(m|view|message|reaction)/:id', destination: '/index.html' },
+  { source: '/:prefix(m|view|message|reaction)/:id', destination: '/private.html' },
+  { source: '/:prefix(dashboard|admin|profile|create|signup|login)', destination: '/private.html' },
+  { source: '/auth/success', destination: '/private.html' },
   { source: '/:path([^.]+)', destination: '/index.html' },
 );
-await writeFile('dist/serve.json', JSON.stringify({ rewrites, directoryListing: false }, null, 2));
+const cache = value => ({ key: 'Cache-Control', value });
+const headers = [
+  { source: '/private.html', headers: [
+    cache('private, no-store'),
+    { key: 'X-Robots-Tag', value: 'noindex, noarchive' },
+  ] },
+  // Only Vite's fingerprinted bundle can be reused across deployments.
+  { source: '/assets/**', headers: [cache('public, max-age=31536000, immutable')] },
+  { source: '/fonts/**', headers: [cache('public, max-age=86400')] },
+  { source: '/*.{svg,png,webp}', headers: [cache('public, max-age=3600')] },
+];
+await writeFile('dist/serve.json', JSON.stringify({ rewrites, headers, directoryListing: false }, null, 2));
 
 const locations = Object.keys(pages).map(path => `  <url><loc>${origin}${path}</loc></url>`);
 await writeFile('dist/sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>

@@ -24,6 +24,14 @@ api.interceptors.response.use(
       window.dispatchEvent(new Event('reactlyve:policy-review'));
       return Promise.reject(error);
     }
+    // These forms show inline validation and the server's retry countdown.
+    const url = error.config?.url ?? '';
+    if (
+      url.endsWith('/verify-passcode') ||
+      (url.startsWith('/reactions/init/') && error.response?.status === 429)
+    ) {
+      return Promise.reject(error);
+    }
     let errorMessage = GENERAL_ERRORS.SOMETHING_WENT_WRONG;
 
     if (error.code === 'ECONNABORTED' || error.message?.includes('timeout')) {
