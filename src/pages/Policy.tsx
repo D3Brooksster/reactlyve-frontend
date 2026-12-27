@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import Button from '../components/common/Button';
+import {
+  ACCEPTTHIS_POLICY_BASE,
+  ACCEPTTHIS_PREFERENCES_URL,
+} from '../components/constants/acceptThis';
 import MainLayout from '../layouts/MainLayout';
 import { loadPolicy, policyTitles, type PolicyKind, type PolicyResult } from '../utils/policies';
 
-const publisher = 'https://api.acceptthis.co.uk/p/3b7e89a8-3c94-4bbd-a228-fb6d2475bdfb';
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
   month: 'long',
@@ -58,7 +61,7 @@ function PolicyArticle({ kind }: { kind: PolicyKind }) {
             </>
           )}
           <a
-            href={`${publisher}/${kind}`}
+            href={`${ACCEPTTHIS_POLICY_BASE}/${kind}`}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 font-semibold"
@@ -67,6 +70,31 @@ function PolicyArticle({ kind }: { kind: PolicyKind }) {
             <span className="sr-only"> (opens in a new tab)</span>
           </a>
         </div>
+        {kind === 'privacy' && (
+          <aside
+            id="privacy-requests"
+            aria-labelledby="privacy-requests-title"
+            tabIndex={-1}
+            className="scroll-mt-6"
+          >
+            <h2 id="privacy-requests-title">Privacy requests</h2>
+            <p>
+              Ask to see, correct or delete your data, or withdraw contact permissions. If you use
+              AcceptThis, you’ll verify your email address with a one-time link.
+            </p>
+            <a
+              href={ACCEPTTHIS_PREFERENCES_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-semibold"
+            >
+              Open the AcceptThis preference centre
+              <ExternalLink className="size-4 shrink-0" aria-hidden="true" />
+              <span className="sr-only"> (opens in a new tab)</span>
+            </a>{' '}
+            or email <a href="mailto:support@reactlyve.com">support@reactlyve.com</a>.
+          </aside>
+        )}
       </header>
 
       {!result && <p role="status">Loading the latest version…</p>}

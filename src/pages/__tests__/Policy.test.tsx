@@ -1,14 +1,22 @@
 import type { ReactNode } from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import Footer from '../../components/common/Footer';
+import ScrollToTop from '../../components/common/ScrollToTop';
 import Policy from '../Policy';
 import { policyTitles, type PolicyKind } from '../../utils/policies';
 
-jest.mock('../../layouts/MainLayout', () => ({ children }: { children: ReactNode }) => (
-  <main>{children}</main>
-));
+jest.mock(
+  '../../layouts/MainLayout',
+  () =>
+    function TestLayout({ children }: { children: ReactNode }) {
+      return <main>{children}</main>;
+    }
+);
 jest.mock('../../components/constants/apiRoutes', () => ({ API_BASE_URL: 'https://example.com/api' }));
 
 const originalFetch = window.fetch;
+const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
 const request = jest.fn();
 const hosted = 'https://api.acceptthis.co.uk/p/3b7e89a8-3c94-4bbd-a228-fb6d2475bdfb';
 const response = (status: number, content?: unknown) => ({
@@ -26,6 +34,7 @@ beforeEach(() => {
 
 afterEach(() => {
   window.fetch = originalFetch;
+  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
   jest.useRealTimers();
 });
 
@@ -42,12 +51,64 @@ it.each(Object.keys(policyTitles) as PolicyKind[])(
     expect(await screen.findByText('Published text')).toBeVisible();
     expect(screen.getByText('Version 7')).toBeVisible();
     expect(screen.getByText('Published 25 December 2026')).toBeVisible();
+    const centre = screen.queryByRole('link', { name: /AcceptThis preference centre/i });
+    if (kind === 'privacy') expect(centre).toBeVisible();
+    else expect(centre).toBeNull();
     expect(request).toHaveBeenCalledWith(
       `https://example.com/api/policies/${kind}`,
       expect.objectContaining({ credentials: 'omit', cache: 'no-store' })
     );
   }
 );
+
+it('keeps privacy requests available from the footer even if the notice cannot load', async () => {
+  request.mockResolvedValueOnce(response(404));
+  HTMLElement.prototype.scrollIntoView = jest.fn();
+  render(
+    <MemoryRouter initialEntries={['/m/private-message?passcode=1234']}>
+      <Routes>
+        <Route path="/m/:id" element={<main />} />
+        <Route
+          path="/privacy"
+          element={
+            <>
+              <ScrollToTop />
+              <Policy kind="privacy" />
+            </>
+          }
+        />
+      </Routes>
+      <Footer />
+    </MemoryRouter>
+  );
+  const link = screen.getByRole('link', { name: 'Privacy requests' });
+  expect(link).toHaveAttribute('href', '/privacy#privacy-requests');
+  expect(screen.getByRole('button', { name: 'Cookie settings' })).toBeVisible();
+  fireEvent.click(link);
+  expect(await screen.findByRole('alert')).toHaveTextContent(/unpublished/);
+
+  const panel = screen.getByRole('complementary', { name: 'Privacy requests' });
+  expect(panel).toHaveAttribute('id', 'privacy-requests');
+  expect(panel).toHaveFocus();
+  link.focus();
+  fireEvent.click(link);
+  expect(panel).toHaveFocus();
+  expect(panel.scrollIntoView).toHaveBeenCalledTimes(2);
+  expect(panel).toHaveTextContent(/one-time link/);
+  const centre = within(panel).getByRole('link', { name: /AcceptThis preference centre/i });
+  expect(centre).toHaveAttribute(
+    'href',
+    'https://acceptthis.co.uk/#preferences/3b7e89a8-3c94-4bbd-a228-fb6d2475bdfb'
+  );
+  expect(centre).toHaveAttribute('target', '_blank');
+  expect(centre).toHaveAttribute('rel', 'noopener noreferrer');
+  expect(within(panel).getByRole('link', { name: 'support@reactlyve.com' })).toHaveAttribute(
+    'href',
+    'mailto:support@reactlyve.com'
+  );
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledWith('https://example.com/api/policies/privacy', expect.anything());
+});
 
 it('keeps Markdown structure and safe absolute links while stripping active content', async () => {
   request.mockResolvedValueOnce(

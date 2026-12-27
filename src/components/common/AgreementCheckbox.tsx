@@ -1,6 +1,6 @@
 import type { Dispatch } from 'react';
+import { ACCEPTTHIS_POLICY_BASE } from '../constants/acceptThis';
 
-const publisher = 'https://api.acceptthis.co.uk/p/3b7e89a8-3c94-4bbd-a228-fb6d2475bdfb';
 const names = {
   terms: 'Terms of Use',
   acceptable: 'Acceptable Use Policy',
@@ -38,7 +38,7 @@ export default function AgreementCheckbox({
           I agree to the {names[kind]}.
         </label>
         <a
-          href={`${publisher}/${kind}?area=*&lang=en&source=${version}&v=${version}`}
+          href={`${ACCEPTTHIS_POLICY_BASE}/${kind}?area=*&lang=en&source=${version}&v=${version}`}
           target="_blank"
           rel="noopener noreferrer"
           aria-label={`Read ${names[kind]}, version ${version} (opens in a new tab)`}

@@ -266,6 +266,29 @@ Keep sign-in, reaction sessions and camera consent independent of optional cooki
 saved Functional choice. Without it the toggle works in memory. To test withdrawal,
 open **Cookie settings** in the footer and turn off Functional.
 
+#### Privacy requests and contact permissions
+
+**Privacy requests** in the footer goes to `/privacy#privacy-requests`. Visitors
+can email support or open Reactlyve’s [AcceptThis preference centre](https://acceptthis.co.uk/#preferences/3b7e89a8-3c94-4bbd-a228-fb6d2475bdfb).
+The link contains only the public site ID. Visitors enter their email on
+AcceptThis and verify it with a one-time link. The request options remain
+available if the published notice fails to load.
+
+Keep the saved form **Private** and the DNS verification in place. This allows
+verified visitors to submit privacy requests and withdraw contact permissions
+while new opt-ins are paused. Review and respond in **Privacy requests** in
+AcceptThis. Handle any corresponding account or data changes in Reactlyve.
+
+To collect new contact permissions in future, first confirm which channels
+Reactlyve uses and how withdrawals will reach each mailing list. AcceptThis
+does not synchronise them automatically. With a verified domain and a published
+privacy notice, review the prompts under **Consent database → Configure permissions
+and verify domain**, remove unused ones, select **Allow new choices through
+verified email links** and save the preference form. This setting is independent
+of cookies, policy receipts and recording permission.
+
+#### Published policies and agreements
+
 Edit the six English global policies in the [AcceptThis policy library](https://acceptthis.co.uk/#account/3b7e89a8-3c94-4bbd-a228-fb6d2475bdfb/library).
 Publish Markdown there to update the hosted copies and the Reactlyve pages.
 There are no policy bodies in the app bundle. The public API reads the published
