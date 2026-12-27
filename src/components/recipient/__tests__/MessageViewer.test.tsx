@@ -3,6 +3,7 @@ import { createMemoryRouter, RouterProvider, Route, Routes } from 'react-router-
 import toast from 'react-hot-toast';
 import api, { reactionsApi } from '../../../services/api';
 import View from '../../../pages/View';
+import { ThemeProvider } from '../../../context/ThemeContext';
 
 jest.mock('../../../services/api', () => ({
   __esModule: true,
@@ -12,6 +13,7 @@ jest.mock('../../../services/api', () => ({
 jest.mock('react-hot-toast', () => ({ success: jest.fn(), error: jest.fn() }));
 jest.mock('../../../utils/mediaHelpers', () => ({ getTransformedCloudinaryUrl: (url: string) => url }));
 jest.mock('../../common/DarkModeToggle', () => () => null);
+const mockRequestMedia = jest.fn();
 jest.mock('../WebcamRecorder', () => {
   const { useEffect } = jest.requireActual('react');
   return function Recorder({ triggerCountdownSignal, onCountdownComplete, onRecordingComplete, onReadyChange }: {
@@ -20,7 +22,10 @@ jest.mock('../WebcamRecorder', () => {
     onCountdownComplete: () => void;
     onRecordingComplete: (blob: Blob) => void;
   }) {
-    useEffect(() => { onReadyChange(true); }, [onReadyChange]);
+    useEffect(() => {
+      mockRequestMedia();
+      onReadyChange(true);
+    }, [onReadyChange]);
     return triggerCountdownSignal ? (
       <button onClick={() => {
         onCountdownComplete();
@@ -30,7 +35,7 @@ jest.mock('../WebcamRecorder', () => {
   };
 });
 
-async function openMessage(mediaType?: 'image' | 'video', mediaUrl = 'https://example.com/media', onetime = false) {
+async function loadMessage(mediaType?: 'image' | 'video', mediaUrl = 'https://example.com/media', onetime = false) {
   (api.get as jest.Mock).mockResolvedValueOnce({
     data: { id: 'message', content: 'Hello', onetime, mediaType: mediaType ?? null, imageUrl: mediaType && mediaUrl },
   });
@@ -42,10 +47,17 @@ async function openMessage(mediaType?: 'image' | 'video', mediaUrl = 'https://ex
       <Route path="/about" element={<p>About</p>} />
     </Routes>,
   }], { initialEntries: ['/about', '/view/link'] });
-  await act(async () => { render(<RouterProvider router={router} />); });
+  await act(async () => {
+    render(<ThemeProvider><RouterProvider router={router} /></ThemeProvider>);
+  });
   const enable = screen.getByRole('button', { name: /enable camera and mic/i });
   expect(screen.queryByRole('button', { name: 'Start Reaction' })).not.toBeInTheDocument();
   expect(reactionsApi.init).not.toHaveBeenCalled();
+  return { router, enable };
+}
+
+async function openMessage(...args: Parameters<typeof loadMessage>) {
+  const { router, enable } = await loadMessage(...args);
   fireEvent.click(enable);
   expect(screen.getByLabelText(/say hello/i)).toBeInTheDocument();
   return router;
@@ -73,11 +85,58 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  delete window.AcceptThis;
+  document.cookie = 'theme=; max-age=0; path=/';
   if (createURL) Object.defineProperty(URL, 'createObjectURL', createURL);
   else Reflect.deleteProperty(URL, 'createObjectURL');
   if (revokeURL) Object.defineProperty(URL, 'revokeObjectURL', revokeURL);
   else Reflect.deleteProperty(URL, 'revokeObjectURL');
   jest.restoreAllMocks();
+});
+
+it('keeps cookie choices and policy receipts separate from camera access, sending and retry', async () => {
+  const upload = reactionsApi.uploadVideoToReaction as jest.Mock;
+  upload.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ data: { success: true } });
+  const { enable } = await loadMessage();
+
+  function updateChoices(enabled: boolean) {
+    const state = {
+      status: 'saved' as const,
+      choices: { functional: enabled, analytics: enabled },
+      expiresAt: Date.now() + 86400000,
+    };
+    window.AcceptThis = { getState: () => state, openPreferences: jest.fn() };
+    act(() => {
+      window.dispatchEvent(new CustomEvent('acceptthis:change', { detail: state }));
+      window.dispatchEvent(new CustomEvent('acceptthis:receipt', { detail: { id: 'choice' } }));
+      window.dispatchEvent(new CustomEvent('acceptthis:agreement', { detail: { id: 'agreement' } }));
+    });
+  }
+
+  updateChoices(true);
+  updateChoices(false);
+  expect(mockRequestMedia).not.toHaveBeenCalled();
+  fireEvent.click(enable);
+  updateChoices(true);
+  expect(mockRequestMedia).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('checkbox')).not.toBeChecked();
+  expect(reactionsApi.init).not.toHaveBeenCalled();
+  expect(upload).not.toHaveBeenCalled();
+
+  await finishRecording();
+  const retry = await screen.findByText('Retry upload');
+  const key = 'reaction-session-message-link';
+  const session = localStorage.getItem(key);
+  expect(session).not.toBeNull();
+  updateChoices(false);
+  expect(localStorage.getItem(key)).toBe(session);
+  expect(mockRequestMedia).toHaveBeenCalledTimes(1);
+  expect(reactionsApi.init).toHaveBeenCalledTimes(1);
+  expect(upload).toHaveBeenCalledTimes(1);
+  expect(retry).toBeVisible();
+  fireEvent.click(retry);
+  await screen.findByText('Reaction uploaded');
+  expect(upload.mock.calls[1][1]).toBe(upload.mock.calls[0][1]);
 });
 
 it('waits for a verified passcode before loading protected content and prompting for camera access', async () => {

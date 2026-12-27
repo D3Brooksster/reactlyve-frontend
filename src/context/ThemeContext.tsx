@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useFunctionalConsent } from '../hooks/useFunctionalConsent';
-import { deleteCookie, getCookie, setCookie } from '../utils/cookies';
+import { deleteCookie, getCookie, setCookieUntil } from '../utils/cookies';
 
 type Theme = 'light' | 'dark';
+const themeLifetimeMs = 5 * 60 * 1000;
 
 interface ThemeContextType {
   theme: Theme;
@@ -12,16 +13,16 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const functional = useFunctionalConsent();
+  const functionalUntil = useFunctionalConsent();
   const [systemTheme, setSystemTheme] = useState<Theme>(() =>
     window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
   );
   const [selection, setSelection] = useState<Theme | null>(null);
   const stored = useMemo(() => {
-    if (!functional) return null;
+    if (!functionalUntil) return null;
     const value = getCookie('theme');
     return value === 'dark' || value === 'light' ? value : null;
-  }, [functional]);
+  }, [functionalUntil]);
   const theme = selection ?? stored ?? systemTheme;
 
   useLayoutEffect(() => {
@@ -30,9 +31,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, [theme]);
 
   useEffect(() => {
-    if (functional) setCookie('theme', theme, 5);
-    else if (functional === false) deleteCookie('theme');
-  }, [functional, theme]);
+    if (functionalUntil === null) deleteCookie('theme');
+  }, [functionalUntil]);
+
+  useEffect(() => {
+    if (functionalUntil) {
+      setCookieUntil('theme', theme, Math.min(Date.now() + themeLifetimeMs, functionalUntil));
+    }
+  }, [functionalUntil, theme]);
 
   useEffect(() => {
     if (!window.matchMedia) return;

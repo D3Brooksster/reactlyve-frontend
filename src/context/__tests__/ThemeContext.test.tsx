@@ -17,9 +17,13 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-function setFunctional(functional: boolean, status: 'saved' | 'pending' | 'changed' = 'saved') {
+function setFunctional(
+  functional: boolean,
+  status: 'saved' | 'pending' | 'changed' | 'unavailable' = 'saved',
+  expiresAt = Date.now() + 3_600_000
+) {
   const event = window.AcceptThis ? 'acceptthis:change' : 'acceptthis:ready';
-  const state = { status, choices: { functional } };
+  const state = { status, choices: { functional }, expiresAt };
   window.AcceptThis = { getState: () => state, openPreferences: jest.fn() };
   act(() => {
     window.dispatchEvent(new CustomEvent(event, { detail: state }));
@@ -32,6 +36,58 @@ function TestComponent() {
 }
 
 describe('ThemeProvider', () => {
+  it('refreshes the five-minute expiry on a permitted load and toggle only', () => {
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    const writes = jest.spyOn(document, 'cookie', 'set');
+    setFunctional(true);
+    const { getByRole } = render(<ThemeProvider><TestComponent /></ThemeProvider>);
+    expect(writes).toHaveBeenLastCalledWith(
+      `theme=light; expires=${new Date(now + 300_000).toUTCString()}; path=/; SameSite=Lax`
+    );
+    clock.mockReturnValue(now + 60_000);
+    fireEvent.click(getByRole('button'));
+    expect(writes).toHaveBeenLastCalledWith(
+      `theme=dark; expires=${new Date(now + 360_000).toUTCString()}; path=/; SameSite=Lax`
+    );
+    setFunctional(false);
+    expect(document.cookie).not.toContain('theme=');
+    writes.mockClear();
+    fireEvent.click(getByRole('button'));
+    expect(document.body).toHaveClass('light');
+    expect(writes).not.toHaveBeenCalled();
+    setFunctional(true);
+    expect(document.cookie).toContain('theme=light');
+  });
+
+  it('never extends the theme past consent expiry, even before the SDK timer fires', () => {
+    const expiry = Date.now() + 60_000;
+    const writes = jest.spyOn(document, 'cookie', 'set');
+    setFunctional(true, 'saved', expiry);
+    const { getByRole } = render(<ThemeProvider><TestComponent /></ThemeProvider>);
+    expect(writes).toHaveBeenLastCalledWith(
+      `theme=light; expires=${new Date(expiry).toUTCString()}; path=/; SameSite=Lax`
+    );
+    jest.spyOn(Date, 'now').mockReturnValue(expiry);
+    fireEvent.click(getByRole('button'));
+    expect(document.body).toHaveClass('dark');
+    expect(document.cookie).not.toContain('theme=');
+  });
+
+  it('keeps changes temporary if the SDK fails or a saved grant lacks an expiry', () => {
+    document.cookie = 'theme=dark';
+    window.AcceptThis = {
+      getState() { throw new Error('Consent unavailable'); },
+      openPreferences: jest.fn(),
+    };
+    const { getByRole } = render(<ThemeProvider><TestComponent /></ThemeProvider>);
+    expect(document.body).toHaveClass('light');
+    window.AcceptThis.getState = () => ({ status: 'saved', choices: { functional: true } });
+    fireEvent.click(getByRole('button'));
+    expect(document.body).toHaveClass('dark');
+    expect(document.cookie).not.toContain('theme=');
+  });
+
   it('applies the stored dark theme when consent has already been granted', () => {
     setFunctional(true);
     document.cookie = 'theme=dark';
@@ -45,9 +101,12 @@ describe('ThemeProvider', () => {
 
   it('ignores the cookie until the embed confirms a saved choice', () => {
     document.cookie = 'theme=dark';
+    const reads = jest.spyOn(document, 'cookie', 'get');
     render(<ThemeProvider><TestComponent /></ThemeProvider>);
     expect(document.body).toHaveClass('light');
+    expect(reads).not.toHaveBeenCalled();
     setFunctional(true);
+    expect(reads).toHaveBeenCalled();
     expect(document.body).toHaveClass('dark');
     setFunctional(true, 'changed');
     expect(document.cookie).not.toContain('theme=');
@@ -72,6 +131,14 @@ describe('ThemeProvider', () => {
     expect(document.cookie).not.toContain('theme=');
     expect(document.cookie).toContain('token=example');
     document.cookie = 'token=; max-age=0; path=/';
+  });
+
+  it('ignores malformed theme data on a permitted load', () => {
+    document.cookie = 'theme=%zz; path=/';
+    setFunctional(true);
+    render(<ThemeProvider><TestComponent /></ThemeProvider>);
+    expect(document.body).toHaveClass('light');
+    expect(document.cookie).toContain('theme=light');
   });
 
   it('discards a pre-migration theme when there is no current consent', () => {

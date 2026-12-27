@@ -263,8 +263,21 @@ The `frame-ancestors` directive cannot be enforced through the `<meta>` tag incl
 The synchronous guard in `index.html` runs before the embed and the React bundle.
 Keep sign-in, reaction sessions and camera consent independent of optional cookies.
 `ThemeProvider` uses the five-minute theme cookie only after AcceptThis reports a
-saved Functional choice. Without it the toggle works in memory. To test withdrawal,
+saved, unexpired Functional choice. The cookie cannot outlast that choice.
+Without it the toggle works in memory. To test withdrawal,
 open **Cookie settings** in the footer and turn off Functional.
+
+The managed site covers `reactlyve.com` and `www.reactlyve.com`. Its Analytics
+switch allows AcceptThis to check the cookie inventory. When discovery is due,
+the SDK reports cookie names and recognised service names only. Global Privacy
+Control disables Analytics. Reactlyve has no separate visitor analytics tag.
+
+After an AcceptThis change, copy the latest **Installation guide** into
+`index.html`. Keep the embed revision separate from published document versions.
+Update the expected installation in `scripts/check-serving.mjs` and run
+`npm run build` then `node scripts/check-serving.mjs`. Check the rendered banner,
+requests and storage in a clean browser as well. HTML checks cannot exercise
+the hosted SDK, a withdrawal or an unavailable consent service.
 
 #### Privacy requests and contact permissions
 
