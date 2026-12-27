@@ -6,6 +6,7 @@ export const AUTH_ROUTES = {
   GOOGLE: `${API_BASE_URL}/auth/google`,
   SIGNUP: `${API_BASE_URL}/auth/signup`,
   AGREEMENTS: `${API_BASE_URL}/auth/agreements`,
+  SUBSCRIPTION_AGREEMENT: `${API_BASE_URL}/auth/subscription-agreement`,
   USER: `${API_BASE_URL}/auth/user`,
   LOGOUT: `${API_BASE_URL}/auth/logout`,
 };

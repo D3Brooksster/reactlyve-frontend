@@ -280,11 +280,23 @@ in-memory copy for up to five minutes during a temporary outage. A 404 clears it
 | /privacy | privacy | Off |
 | /cookie-policy | cookies | Off |
 | /ai-use | ai | Off |
-| /subscription-terms | subscription | Paid order confirmations only |
+| /subscription-terms | subscription | Paid plan and credit requests only |
 
 The optional profile controls appear only when required agreement checks are
-disabled. To request a paid order confirmation, use the Subscription Terms
-confirmation link in **Share and track**. Viewing a policy never confirms it.
+disabled. Viewing a policy never confirms it.
+
+For a paid plan or credit, use the request link on `/pricing`. The signed-in
+routes `/pricing/request/plus`, `/pricing/request/creator` and
+`/pricing/request/special-occasion` check the current Subscription Terms via
+`/api/auth/subscription-agreement`. The customer confirms the terms once per
+edition and email matching setting. The backend saves the AcceptThis receipt
+on their account. A standalone hosted confirmation cannot update that account.
+
+The next step opens an email draft for the customer to send. Agree the order
+separately in writing before activation in **Manage plan**. A paid activation,
+upgrade or one-off credit requires a current receipt. If a receipt is missing,
+send the customer the relevant request link and retry once they confirm.
+Downgrades and billing questions do not require new confirmations.
 
 The separate `/signup` page is for new Google users when the backend requires
 agreements. The backend supplies the exact published versions, checks the

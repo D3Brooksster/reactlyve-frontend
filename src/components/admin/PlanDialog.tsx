@@ -20,6 +20,7 @@ export default function PlanDialog({ user, onUpdate, onClose }: PlanDialogProps)
   const [error, setError] = useState('');
   const credits = user.specialOccasionCredits;
   const grant = choice?.id === 'special-occasion';
+  const paidActivation = choice && !choice.available && !(user.planId === 'creator' && choice.id === 'plus');
 
   async function save() {
     if (saving || !choice || choice.id === user.planId) return;
@@ -50,7 +51,15 @@ export default function PlanDialog({ user, onUpdate, onClose }: PlanDialogProps)
       toast.success(grant ? 'Special Occasion credit added' : choice.name + ' plan assigned');
       onClose();
     } catch (err) {
-      if (isAxiosError(err) && err.response?.status === 409) {
+      const code = isAxiosError(err) ? err.response?.data?.code : undefined;
+      if (code === 'SUBSCRIPTION_AGREEMENT_REQUIRED') {
+        setError(
+          'Ask the customer to sign in and accept the current Subscription Terms at ' +
+            'https://reactlyve.com/pricing/request/' + choice.id + ' before activation.'
+        );
+      } else if (code === 'SUBSCRIPTION_AGREEMENT_UNAVAILABLE') {
+        setError('We couldn’t verify the Subscription Terms. Try again later.');
+      } else if (grant && isAxiosError(err) && err.response?.status === 409) {
         // Never retry a credit grant automatically when another request changed the balance.
         setChoice(undefined);
         try {
@@ -146,10 +155,12 @@ export default function PlanDialog({ user, onUpdate, onClose }: PlanDialogProps)
         {grant
           ? 'Adds one extra message with up to ten reactions. Their current plan stays in place.'
           : 'Assigning a plan replaces the current limits. Current usage carries over. Credits and role stay the same.'}{' '}
+        {paidActivation &&
+          'Confirm the order by email. The customer must accept the current Subscription Terms before activation. '}
         No payment will be taken.
       </p>
       {error && (
-        <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">
+        <p role="alert" className="mt-3 text-sm break-words text-red-700 dark:text-red-300">
           {error}
         </p>
       )}

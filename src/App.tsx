@@ -12,6 +12,7 @@ import LoadingSpinner from './components/common/LoadingSpinner';
 const Home = React.lazy(() => import('./pages/Home'));
 const Occasions = React.lazy(() => import('./pages/Occasions'));
 const Pricing = React.lazy(() => import('./pages/Pricing'));
+const PlanRequest = React.lazy(() => import('./pages/PlanRequest'));
 const Login = React.lazy(() => import('./pages/Login'));
 const Signup = React.lazy(() => import('./pages/Signup'));
 const AuthCallback = React.lazy(() => import('./pages/AuthCallback'));
@@ -66,6 +67,7 @@ function App() {
 
             {/* Protected routes */}
             <Route element={<ProtectedRoute />}>
+              <Route path="/pricing/request/:planId" element={<PlanRequest />} />
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/create" element={<Create />} />
               <Route path="/profile" element={<ProfilePage />} />

@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import AgreementCheckbox from '../components/common/AgreementCheckbox';
 import Button from '../components/common/Button';
 import { AUTH_ROUTES } from '../components/constants/apiRoutes';
 import MainLayout from '../layouts/MainLayout';
 
-const site = '3b7e89a8-3c94-4bbd-a228-fb6d2475bdfb';
-const names = { terms: 'Terms of Use', acceptable: 'Acceptable Use Policy' };
-type Kind = keyof typeof names;
+type Kind = 'terms' | 'acceptable';
 type Policy = { kind: Kind; version: number; emailRequired?: true };
 type SignupDetails = { challenge: string; policies: Policy[] };
 
@@ -168,45 +167,16 @@ export default function AccountAgreements({ onReviewed }: { onReviewed?: () => P
                   : 'Read and accept each policy to create your account.'}
               </legend>
               {details.policies.map(({ kind, version, emailRequired }) => (
-                <div key={kind} className="flex items-start gap-3">
-                  <input
-                    id={kind}
-                    type="checkbox"
-                    required
-                    className="mt-0.5 size-5 shrink-0 rounded border-neutral-300 text-primary-600"
-                    aria-describedby={`${kind}-disclosure`}
-                    checked={checked.includes(kind)}
-                    onChange={event =>
-                      setChecked(
-                        event.target.checked
-                          ? [...checked, kind]
-                          : checked.filter(key => key !== kind)
-                      )
-                    }
-                  />
-                  <div>
-                    <label htmlFor={kind} className="cursor-pointer font-semibold">
-                      I agree to the {names[kind]}.
-                    </label>
-                    <a
-                      href={`https://api.acceptthis.co.uk/p/${site}/${kind}?area=*&lang=en&source=${version}&v=${version}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`Read ${names[kind]}, version ${version} (opens in a new tab)`}
-                      className="mt-1 block w-fit text-sm underline underline-offset-2"
-                    >
-                      Read version {version}
-                    </a>
-                    <p
-                      id={`${kind}-disclosure`}
-                      className="mt-2 text-sm leading-5 text-neutral-600 dark:text-neutral-300"
-                    >
-                      {emailRequired
-                        ? 'When you submit, we send your account email address to AcceptThis to create a customer reference specific to Reactlyve. This does not sign you up for marketing.'
-                        : 'We send AcceptThis a random reference for your account.'}
-                    </p>
-                  </div>
-                </div>
+                <AgreementCheckbox
+                  key={kind}
+                  kind={kind}
+                  version={version}
+                  emailRequired={emailRequired}
+                  checked={checked.includes(kind)}
+                  onChange={agreed =>
+                    setChecked(agreed ? [...checked, kind] : checked.filter(key => key !== kind))
+                  }
+                />
               ))}
             </fieldset>
             <p className="mb-5 text-sm leading-6 text-neutral-600 dark:text-neutral-300">

@@ -73,6 +73,22 @@ it('assigns a named plan only on confirmation and retains role and pending revie
   expect(adminApi.updateUserRole).not.toHaveBeenCalled();
 });
 
+it.each([
+  [409, 'SUBSCRIPTION_AGREEMENT_REQUIRED', 'https://reactlyve.com/pricing/request/special-occasion'],
+  [503, 'SUBSCRIPTION_AGREEMENT_UNAVAILABLE', 'couldn’t verify the Subscription Terms'],
+] as const)('distinguishes %s subscription errors from credit conflicts', async (status, code, message) => {
+  await openAccount();
+  (adminApi.updateUserPlan as jest.Mock).mockRejectedValueOnce({
+    isAxiosError: true,
+    response: { status, data: { code } },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Manage plan' }));
+  fireEvent.click(screen.getByRole('radio', { name: /^Special Occasion/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add 1 credit' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  expect(adminApi.getUserDetails).not.toHaveBeenCalled();
+});
+
 it('requires fresh confirmation if the one-off credit balance changed', async () => {
   await openAccount();
   (adminApi.updateUserPlan as jest.Mock)

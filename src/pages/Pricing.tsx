@@ -80,32 +80,42 @@ export default function Pricing() {
                   <ArrowRight aria-hidden="true" size={16} />
                 </Link>
               ) : (
-                <a
-                  className="btn btn-outline w-full rounded-full"
-                  aria-label={'Enquire by email about ' + plan.name}
-                  href={
-                    'mailto:' + BILLING_EMAIL + '?subject=' +
-                    encodeURIComponent('Reactlyve ' + plan.name + ' enquiry') +
-                    '&body=' +
-                    encodeURIComponent(
-                      'Hi Reactlyve, I’m interested in ' +
-                        plan.name +
-                        ' access. Could you confirm the price and how to get started?'
-                    )
-                  }
-                >
-                  <Mail size={16} aria-hidden="true" /> I’m interested
-                </a>
+                <>
+                  <Link
+                    className="btn btn-outline w-full rounded-full"
+                    to={'/pricing/request/' + plan.id}
+                    aria-label={plan.id === 'special-occasion' ? 'Request credit for Special Occasion' : undefined}
+                  >
+                    {plan.id === 'special-occasion' ? 'Request credit' : 'Request ' + plan.name}
+                    <ArrowRight size={16} aria-hidden="true" />
+                  </Link>
+                  <a
+                    className="mt-3 inline-flex items-center justify-center gap-2 text-sm font-bold underline underline-offset-2"
+                    aria-label={'Enquire by email about ' + plan.name}
+                    href={
+                      'mailto:' + BILLING_EMAIL + '?subject=' +
+                      encodeURIComponent('Reactlyve ' + plan.name + ' enquiry') +
+                      '&body=' +
+                      encodeURIComponent(
+                        'Hi Reactlyve, I’m interested in ' +
+                          plan.name +
+                          ' access. Could you confirm the price and how to get started?'
+                      )
+                    }
+                  >
+                    <Mail size={15} aria-hidden="true" /> Enquire by email
+                  </a>
+                </>
               )}
             </article>
           ))}
         </div>
         <p className="mt-6 text-center text-sm text-neutral-600 dark:text-neutral-300">
-          “I’m interested” opens your email app. Read the{' '}
+          To request a paid plan or credit, sign in and review the{' '}
           <Link to="/subscription-terms" className="font-bold underline underline-offset-2">
             Subscription Terms
           </Link>{' '}
-          or send billing questions to{' '}
+          before emailing us. For a quote or questions, email{' '}
           <a href={'mailto:' + BILLING_EMAIL} className="font-bold underline underline-offset-2">
             {BILLING_EMAIL}
           </a>

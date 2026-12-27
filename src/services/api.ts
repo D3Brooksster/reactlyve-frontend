@@ -27,6 +27,8 @@ api.interceptors.response.use(
     // These forms show inline validation and the server's retry countdown.
     const url = error.config?.url ?? '';
     if (
+      code === 'SUBSCRIPTION_AGREEMENT_REQUIRED' ||
+      code === 'SUBSCRIPTION_AGREEMENT_UNAVAILABLE' ||
       url.endsWith('/verify-passcode') ||
       (url.startsWith('/reactions/init/') && error.response?.status === 429)
     ) {

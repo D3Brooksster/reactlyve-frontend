@@ -1,9 +1,13 @@
 import { occasionIdea } from '../marketing/occasions';
+import { plans } from '../marketing/plans';
 
 // Only return to an existing protected route after the round trip through Google.
 export function signInDestination(path: string | null): string {
   const prefix = '/create?idea=';
   if (path?.startsWith(prefix) && occasionIdea(path.slice(prefix.length))) return path;
+  if (path && plans.some(plan => !plan.available && path === '/pricing/request/' + plan.id)) {
+    return path;
+  }
   return path && /^\/(?:create|dashboard|profile|admin|(?:message|reaction)\/[\w-]+)$/.test(path)
     ? path
     : '/dashboard';

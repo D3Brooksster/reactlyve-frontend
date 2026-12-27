@@ -131,11 +131,6 @@
   }
 }
 
-/* Replace only AcceptThis's default inline accent. Custom portal colours still win. */
-[data-acceptthis='website-reactlyve.com'][style*='#5935c8' i] {
-  --accent: var(--color-primary-600) !important;
-}
-
 @layer base {
   *,
   ::after,

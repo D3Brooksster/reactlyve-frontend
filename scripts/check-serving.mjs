@@ -22,7 +22,8 @@ try {
     assert.doesNotMatch(body, /noindex/, path);
   }
   for (const path of ['/view/a.b', '/m/test', '/reaction/test', '/message/test', '/login',
-    '/signup', '/dashboard', '/profile', '/admin', '/create', '/auth/success?code=test']) {
+    '/signup', '/dashboard', '/profile', '/admin', '/create', '/auth/success?code=test',
+    '/pricing/request/plus', '/pricing/request/special-occasion']) {
     const { headers, body } = await get(path);
     assert.equal(headers.get('cache-control'), 'private, no-store', path);
     assert.match(headers.get('x-robots-tag'), /noindex/, path);

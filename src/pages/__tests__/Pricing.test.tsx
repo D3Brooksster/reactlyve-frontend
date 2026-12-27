@@ -34,7 +34,7 @@ it('checks for admin changes and links the active monthly plan to usage', () => 
   expect(screen.getByRole('link', { name: 'View usage' })).toHaveAttribute('href', '/profile');
 });
 
-it('opens the editor for free and only offers enquiries for admin-assigned options', () => {
+it('offers a request path and a separate email enquiry for each paid option', () => {
   render(
     <MemoryRouter>
       <Pricing />
@@ -49,6 +49,11 @@ it('opens the editor for free and only offers enquiries for admin-assigned optio
     'mailto:billing@reactlyve.com'
   );
   for (const name of ['Special Occasion', 'Plus', 'Creator']) {
+    const request = name === 'Special Occasion' ? 'Request credit for Special Occasion' : 'Request ' + name;
+    expect(screen.getByRole('link', { name: request })).toHaveAttribute(
+      'href',
+      '/pricing/request/' + name.toLowerCase().replace(' ', '-')
+    );
     const link = screen.getByRole('link', { name: 'Enquire by email about ' + name });
     const url = new URL(link.getAttribute('href')!);
     expect(url.protocol).toBe('mailto:');

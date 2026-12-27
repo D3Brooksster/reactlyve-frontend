@@ -50,6 +50,7 @@ rewrites.push(
   { source: '/:prefix(m|view|message|reaction)/:id', destination: '/private.html' },
   { source: '/:prefix(dashboard|admin|profile|create|signup|login)', destination: '/private.html' },
   { source: '/auth/success', destination: '/private.html' },
+  { source: '/pricing/request/:planId', destination: '/private.html' },
   { source: '/:path([^.]+)', destination: '/index.html' },
 );
 const cache = value => ({ key: 'Cache-Control', value });

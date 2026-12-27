@@ -18,7 +18,9 @@ export default function Login() {
         <p className="mt-3 leading-relaxed text-neutral-600 dark:text-neutral-300">
           {destination.startsWith('/create')
             ? 'Sign in to create your surprise and get a link to share it.'
-            : 'Create a message or catch up on the reactions people have sent you.'}
+            : destination.startsWith('/pricing/request/')
+              ? 'Sign in to review the Subscription Terms and request access by email.'
+              : 'Create a message or catch up on the reactions people have sent you.'}
         </p>
         <GoogleAuthButton destination={destination} className="mt-7" />
         {error && (
