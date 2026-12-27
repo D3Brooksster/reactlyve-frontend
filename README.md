@@ -274,18 +274,33 @@ The link contains only the public site ID. Visitors enter their email on
 AcceptThis and verify it with a one-time link. The request options remain
 available if the published notice fails to load.
 
-Keep the saved form **Private** and the DNS verification in place. This allows
-verified visitors to submit privacy requests and withdraw contact permissions
-while new opt-ins are paused. Review and respond in **Privacy requests** in
-AcceptThis. Handle any corresponding account or data changes in Reactlyve.
+Keep the DNS verification in place. Even with new choices paused, verified
+visitors can withdraw contact permissions and submit privacy requests. Review
+and respond in **Privacy requests** in AcceptThis. Handle any corresponding
+account or data changes in Reactlyve.
 
-To collect new contact permissions in future, first confirm which channels
-Reactlyve uses and how withdrawals will reach each mailing list. AcceptThis
-does not synchronise them automatically. With a verified domain and a published
-privacy notice, review the prompts under **Consent database → Configure permissions
-and verify domain**, remove unused ones, select **Allow new choices through
-verified email links** and save the preference form. This setting is independent
-of cookies, policy receipts and recording permission.
+#### Optional signup emails
+
+Under **Consent database → Connect a signup form**, use the browser integration.
+It needs a verified domain, a published privacy notice and an enabled preference
+form. Reactlyve renders the current email marketing and product update prompts
+as separate unchecked boxes on new signups only. Other configured purposes
+such as SMS stay off in signup submissions. The hosted preference centre shows
+all configured purposes. Remove any unused prompts there if appropriate.
+
+Deploy the backend supporting `requestSignupEmail` before the frontend. A selection
+asks Reactlyve for the newly created account’s email in the successful signup
+response. The browser then sends only that address, the displayed form and
+privacy versions and the choices to AcceptThis. No signup token is needed.
+If nothing is selected, the marketing request is skipped. Optional email
+choices never gate account creation, policy review, cookie choices or recording.
+
+An accepted request only sends a one-time link. The customer must confirm within
+15 minutes for AcceptThis to record the first decision. Existing choices and
+withdrawals can only be changed through **Profile → Manage contact preferences**.
+If the email request fails or a version changes, direct the customer there.
+AcceptThis does not update mailing lists. Check current permissions and honour
+withdrawals before sending any campaigns.
 
 #### Published policies and agreements
 

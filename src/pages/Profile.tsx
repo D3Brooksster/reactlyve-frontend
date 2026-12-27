@@ -11,6 +11,7 @@ import Button from '../components/common/Button';
 import Modal from '../components/common/Modal';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import PolicyConfirmations from '../components/common/PolicyConfirmations';
+import { ACCEPTTHIS_PREFERENCES_URL } from '../components/constants/acceptThis';
 import DashboardLayout from '../layouts/DashboardLayout';
 
 function Usage({ label, used, limit }: { label: string; used: number; limit: number | null }) {
@@ -199,6 +200,24 @@ export default function ProfilePage() {
               </Link>
             </section>
           ) : null}
+
+          {!guest && (
+            <section className="mt-6 border-t border-neutral-200 pt-5 dark:border-neutral-700">
+              <h2 className="font-semibold">Contact preferences</h2>
+              <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-300">
+                Verify your email with AcceptThis to change your choices or unsubscribe.
+              </p>
+              <a
+                className="mt-2 inline-block text-sm font-semibold underline underline-offset-2"
+                href={ACCEPTTHIS_PREFERENCES_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Manage contact preferences
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            </section>
+          )}
 
           <section className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-neutral-200 pt-6 dark:border-neutral-700">
             <div>

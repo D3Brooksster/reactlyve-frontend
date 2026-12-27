@@ -2,8 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AgreementCheckbox from '../components/common/AgreementCheckbox';
 import Button from '../components/common/Button';
+import SignupEmailChoices from '../components/common/SignupEmailChoices';
+import { ACCEPTTHIS_PREFERENCES_URL } from '../components/constants/acceptThis';
 import { AUTH_ROUTES } from '../components/constants/apiRoutes';
 import MainLayout from '../layouts/MainLayout';
+import { requestConfirmation, type SignupPreferences } from '../utils/signupPreferences';
 
 type Kind = 'terms' | 'acceptable';
 type Policy = { kind: Kind; version: number; emailRequired?: true };
@@ -33,6 +36,8 @@ export default function AccountAgreements({ onReviewed }: { onReviewed?: () => P
   const endpoint = reviewing ? AUTH_ROUTES.AGREEMENTS : AUTH_ROUTES.SIGNUP;
   const [details, setDetails] = useState<SignupDetails>();
   const [checked, setChecked] = useState<Kind[]>([]);
+  const [preferences, setPreferences] = useState<SignupPreferences>();
+  const [confirmation, setConfirmation] = useState<'sending' | 'requested' | 'unavailable'>();
   const [pending, setPending] = useState<'submit' | 'cancel'>();
   const [error, setError] = useState('');
   const [expired, setExpired] = useState(false);
@@ -74,6 +79,7 @@ export default function AccountAgreements({ onReviewed }: { onReviewed?: () => P
   const agreed = details?.policies.every(policy => checked.includes(policy.kind));
   async function finish(action: 'submit' | 'cancel') {
     if (
+      confirmation ||
       pending ||
       !details ||
       (action === 'submit' && !agreed) ||
@@ -82,12 +88,14 @@ export default function AccountAgreements({ onReviewed }: { onReviewed?: () => P
       return;
     setPending(action);
     setError('');
+    const selection = action === 'submit' && !reviewing ? preferences : undefined;
     try {
       const body =
         action === 'submit'
           ? {
               challenge: details.challenge,
               agreements: details.policies.map(p => ({ ...p, agreed: true })),
+              ...(selection && { requestSignupEmail: true }),
             }
           : { challenge: details.challenge };
       const response = await fetch(endpoint, {
@@ -102,6 +110,7 @@ export default function AccountAgreements({ onReviewed }: { onReviewed?: () => P
       }
       if (response.status === 409 || response.status === 400) {
         setChecked([]);
+        setPreferences(undefined);
         setDetails(undefined);
         setError('Your session or a policy has changed. Reload and review the current versions.');
         return;
@@ -111,11 +120,21 @@ export default function AccountAgreements({ onReviewed }: { onReviewed?: () => P
         window.location.replace('/login');
         return;
       }
-      if ((await response.json()).success !== true) throw new Error();
+      const result = await response.json();
+      if (result.success !== true) throw new Error();
       if (onReviewed) {
         setDetails(undefined);
         await onReviewed();
         setError('Please reload to check your account status.');
+        return;
+      }
+      if (selection) {
+        // Use the address bound to this signup, even if another tab swaps accounts.
+        // The customer can continue immediately while the request is in flight.
+        setConfirmation('sending');
+        void requestConfirmation(result.signupEmail, selection).then(requested => {
+          setConfirmation(requested ? 'requested' : 'unavailable');
+        });
         return;
       }
       // Load the newly issued session before restoring the original destination.
@@ -144,9 +163,30 @@ export default function AccountAgreements({ onReviewed }: { onReviewed?: () => P
       <section className="card w-full max-w-lg sm:px-10 sm:py-10">
         <img className="mb-5" width="48" height="48" alt="" src="/reactlyve.svg" />
         <h1 className="text-3xl font-extrabold">
-          {reviewing ? 'Review our policies' : 'Create your Reactlyve account'}
+          {confirmation ? 'Your account is ready' : reviewing ? 'Review our policies' : 'Create your Reactlyve account'}
         </h1>
-        {expired ? (
+        {confirmation ? (
+          <div className="mt-5 space-y-4">
+            <p role="status">
+              {confirmation === 'sending'
+                ? 'Requesting your confirmation email. You can continue now.'
+                : confirmation === 'requested'
+                  ? 'Check your inbox for a link from AcceptThis. Confirm your email choices within 15 minutes.'
+                  : 'We couldn’t confirm that an email was sent. You can choose your emails in the preference centre.'}
+            </p>
+            <a
+              href={ACCEPTTHIS_PREFERENCES_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-block text-sm font-semibold underline"
+            >
+              Open the AcceptThis preference centre
+            </a>
+            <Button fullWidth onClick={() => window.location.replace('/auth/success')}>
+              Continue to Reactlyve
+            </Button>
+          </div>
+        ) : expired ? (
           <p role="alert" className="mt-4">
             This session has expired.{' '}
             <a className="font-bold underline" href="/login">
@@ -187,6 +227,14 @@ export default function AccountAgreements({ onReviewed }: { onReviewed?: () => P
               </Link>
               .
             </p>
+            {!reviewing && (
+              <SignupEmailChoices
+                key={details.challenge}
+                disabled={!!pending}
+                selection={preferences}
+                onChange={setPreferences}
+              />
+            )}
             {error && (
               <p role="alert" className="mb-4 text-sm">
                 {error}

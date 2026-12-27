@@ -1,17 +1,35 @@
-import type { ReactNode } from 'react';
+import type { Dispatch, ReactNode } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import Signup from '../Signup';
 
-jest.mock('../../layouts/MainLayout', () => ({ children }: { children: ReactNode }) => (
-  <div>{children}</div>
-));
+jest.mock(
+  '../../layouts/MainLayout',
+  () =>
+    function MainLayout({ children }: { children: ReactNode }) {
+      return <div>{children}</div>;
+    }
+);
 jest.mock('../../components/constants/apiRoutes', () => ({
   AUTH_ROUTES: { SIGNUP: '/api/auth/signup', AGREEMENTS: '/api/auth/agreements' },
 }));
 
 const originalFetch = window.fetch;
 const request = jest.fn();
+const contactRequest = jest.fn();
+const contactEndpoint = 'https://api.acceptthis.co.uk/signup/3b7e89a8-3c94-4bbd-a228-fb6d2475bdfb';
+const contactForm = {
+  domain: 'reactlyve.com',
+  form: 2,
+  privacy: 2,
+  labels: {
+    email: 'Email me news and offers.',
+    sms: 'Send me offers by text message.',
+    updates: 'Send me product updates by email.',
+  },
+  days: 0,
+};
+const signupEmail = 'new@example.org';
 const policies = [
   { kind: 'terms', version: 4 },
   { kind: 'acceptable', version: 2 },
@@ -25,7 +43,9 @@ const response = (status: number, content = {}) => ({
 
 beforeEach(() => {
   request.mockReset();
-  window.fetch = request;
+  contactRequest.mockReset().mockResolvedValue(response(409));
+  window.fetch = (url, options) =>
+    String(url) === contactEndpoint ? contactRequest(url, options) : request(url, options);
 });
 
 afterEach(() => {
@@ -41,6 +61,11 @@ async function openSignup(onReviewed?: () => Promise<boolean>) {
       </MemoryRouter>
     );
   });
+}
+
+function acceptPolicies() {
+  fireEvent.click(screen.getByRole('checkbox', { name: /I agree to the Terms of Use/i }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /I agree to the Acceptable Use Policy/i }));
 }
 
 it('shows only the outstanding version to an existing account and refreshes after saving', async () => {
@@ -67,6 +92,7 @@ it('shows only the outstanding version to an existing account and refreshes afte
   fireEvent.click(checkbox);
   fireEvent.click(submit);
   await waitFor(() => expect(onReviewed).toHaveBeenCalledTimes(1));
+  expect(contactRequest).not.toHaveBeenCalled();
   expect(request).toHaveBeenCalledWith(
     '/api/auth/agreements',
     expect.objectContaining({
@@ -126,6 +152,120 @@ it('requires both explicit choices and submits only the displayed versions for t
   expect(submit).toBeEnabled();
 });
 
+it('requests email confirmation only for selected contact choices after account creation', async () => {
+  let confirm!: Dispatch<ReturnType<typeof response>>;
+  const pending = new Promise(resolve => {
+    confirm = resolve;
+  });
+  request
+    .mockResolvedValueOnce(response(200, { challenge, policies }))
+    .mockResolvedValueOnce(response(200, { success: true, signupEmail }));
+  contactRequest.mockResolvedValueOnce(response(200, contactForm)).mockReturnValueOnce(pending);
+  await openSignup();
+  const email = screen.getByRole('checkbox', { name: contactForm.labels.email });
+  const updates = screen.getByRole('checkbox', { name: contactForm.labels.updates });
+  for (const box of [email, updates]) {
+    expect(box).not.toBeChecked();
+    expect(box).not.toBeRequired();
+    expect(box).toHaveAccessibleDescription(/share your account email with AcceptThis/i);
+  }
+  expect(screen.getByRole('link', { name: /privacy notice \(version 2\)/i })).toHaveAttribute(
+    'href',
+    'https://api.acceptthis.co.uk/p/3b7e89a8-3c94-4bbd-a228-fb6d2475bdfb/privacy?area=*&lang=en&v=2'
+  );
+  expect(screen.queryByText(contactForm.labels.sms)).toBeNull();
+  expect(contactRequest).toHaveBeenCalledWith(
+    contactEndpoint,
+    expect.objectContaining({ credentials: 'omit', referrerPolicy: 'no-referrer' })
+  );
+  const submit = screen.getByRole('button', { name: 'Create account' });
+  fireEvent.click(updates);
+  expect(submit).toBeDisabled();
+  acceptPolicies();
+  expect(contactRequest).toHaveBeenCalledTimes(1);
+  fireEvent.click(submit);
+
+  expect(await screen.findByRole('button', { name: /continue to reactlyve/i })).toBeEnabled();
+  expect(screen.queryByText(/check your inbox/i)).toBeNull();
+  await act(async () => confirm(response(202)));
+  expect(await screen.findByText(/check your inbox/i)).toHaveTextContent(/15 minutes/);
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({
+    challenge,
+    agreements: policies.map(policy => ({ ...policy, agreed: true })),
+    requestSignupEmail: true,
+  });
+  expect(contactRequest).toHaveBeenCalledTimes(2);
+  expect(contactRequest).toHaveBeenLastCalledWith(
+    contactEndpoint,
+    expect.objectContaining({
+      method: 'POST',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  );
+  expect(JSON.parse(contactRequest.mock.calls[1][1].body)).toEqual({
+    email: signupEmail,
+    form: 2,
+    privacy: 2,
+    choices: { email: false, sms: false, updates: true },
+  });
+});
+
+it('does not request an email or submit contact choices when both options are unchecked', async () => {
+  request
+    .mockResolvedValueOnce(response(200, { challenge, policies }))
+    .mockResolvedValueOnce(response(503));
+  contactRequest.mockResolvedValueOnce(response(200, contactForm));
+  await openSignup();
+  const email = screen.getByRole('checkbox', { name: contactForm.labels.email });
+  fireEvent.click(email);
+  fireEvent.click(email);
+  acceptPolicies();
+  fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('couldn’t confirm');
+  expect(JSON.parse(request.mock.calls[1][1].body)).not.toHaveProperty('requestSignupEmail');
+  expect(contactRequest).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the new account usable when AcceptThis cannot send the email', async () => {
+  request
+    .mockResolvedValueOnce(response(200, { challenge, policies }))
+    .mockResolvedValueOnce(response(200, { success: true, signupEmail }));
+  contactRequest
+    .mockResolvedValueOnce(response(200, contactForm))
+    .mockResolvedValueOnce(response(409));
+  await openSignup();
+  acceptPolicies();
+  fireEvent.click(screen.getByRole('checkbox', { name: contactForm.labels.email }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+  expect(await screen.findByText(/couldn’t confirm that an email was sent/i)).toBeVisible();
+  expect(await screen.findByRole('button', { name: /continue to reactlyve/i })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Create account' })).toBeNull();
+  expect(screen.queryByText(/check your inbox/i)).toBeNull();
+  expect(screen.getByRole('link', { name: /preference centre/i })).toHaveAttribute(
+    'href',
+    'https://acceptthis.co.uk/#preferences/3b7e89a8-3c94-4bbd-a228-fb6d2475bdfb'
+  );
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(contactRequest).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  ['paused', response(409)],
+  ['unavailable', response(503)],
+  ['invalid', response(200, { ...contactForm, form: 0 })],
+] as const)('keeps signup available when the contact form is %s', async (_, result) => {
+  request.mockResolvedValueOnce(response(200, { challenge, policies }));
+  contactRequest.mockResolvedValueOnce(result);
+  await openSignup();
+  expect(contactRequest).toHaveBeenCalledTimes(1);
+  expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+  acceptPolicies();
+  expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled();
+});
+
 it('discloses and returns the email requirement only for the affected policy', async () => {
   const mixed = [{ ...policies[0], emailRequired: true }, policies[1]];
   request
@@ -168,21 +308,38 @@ it.each([{ emailRequired: 'true' }, { email: 'someone@example.com' }])(
     expect(await screen.findByRole('alert')).toHaveTextContent(/couldn’t load/);
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(request).toHaveBeenCalledTimes(1);
+    expect(contactRequest).not.toHaveBeenCalled();
   }
 );
 
-it('clears earlier agreement if a version changes, including for a terms-only signup', async () => {
+it('clears agreements and contact choices if a policy changes during signup', async () => {
   request
     .mockResolvedValueOnce(response(200, { challenge, policies: policies.slice(0, 1) }))
     .mockResolvedValueOnce(response(409))
-    .mockResolvedValueOnce(response(200, { challenge, policies: [{ kind: 'terms', version: 5 }] }));
+    .mockResolvedValueOnce(response(200, { challenge, policies: [{ kind: 'terms', version: 5 }] }))
+    .mockResolvedValueOnce(response(503));
+  contactRequest.mockResolvedValue(response(200, contactForm));
   await openSignup();
-  fireEvent.click(await screen.findByRole('checkbox'));
+  const terms = { name: /I agree to the Terms of Use/i };
+  const email = { name: contactForm.labels.email };
+  fireEvent.click(screen.getByRole('checkbox', terms));
+  fireEvent.click(screen.getByRole('checkbox', email));
   fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Reload policies' }));
-  expect(await screen.findByRole('checkbox')).not.toBeChecked();
+  expect(await screen.findByRole('checkbox', email)).not.toBeChecked();
+  const refreshed = screen.getByRole('checkbox', terms);
+  expect(refreshed).not.toBeChecked();
   expect(screen.getByRole('link', { name: /version 5/i })).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Create account' })).toBeDisabled();
+  const submit = screen.getByRole('button', { name: 'Create account' });
+  expect(submit).toBeDisabled();
+  fireEvent.click(refreshed);
+  fireEvent.click(submit);
+  expect(await screen.findByRole('alert')).toHaveTextContent('couldn’t confirm');
+  expect(JSON.parse(request.mock.calls[3][1].body)).not.toHaveProperty('requestSignupEmail');
+  expect(contactRequest).not.toHaveBeenCalledWith(
+    contactEndpoint,
+    expect.objectContaining({ method: 'POST' })
+  );
 });
 
 it('never creates an account for expired or unavailable policies', async () => {
@@ -202,7 +359,9 @@ it('can cancel without agreeing or submitting any receipts', async () => {
   request
     .mockResolvedValueOnce(response(200, { challenge, policies }))
     .mockResolvedValueOnce(response(401));
+  contactRequest.mockResolvedValueOnce(response(200, contactForm));
   await openSignup();
+  fireEvent.click(screen.getByRole('checkbox', { name: contactForm.labels.email }));
   fireEvent.click(await screen.findByRole('button', { name: 'Cancel signup' }));
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith(
@@ -215,4 +374,5 @@ it('can cancel without agreeing or submitting any receipts', async () => {
   );
   expect(await screen.findByRole('alert')).toHaveTextContent('expired');
   expect(request).toHaveBeenCalledTimes(2);
+  expect(contactRequest).toHaveBeenCalledTimes(1);
 });
