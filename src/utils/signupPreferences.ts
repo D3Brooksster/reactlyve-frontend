@@ -1,4 +1,4 @@
-import { ACCEPTTHIS_SIGNUP_URL } from '../components/constants/acceptThis';
+import { AUTH_ROUTES } from '../components/constants/apiRoutes';
 
 export interface SignupPreferences {
   form: number;
@@ -13,15 +13,14 @@ export interface PreferenceForm {
   labels: Record<string, string>;
 }
 
-const requestOptions = {
-  credentials: 'omit',
-  referrerPolicy: 'no-referrer',
-  cache: 'no-store',
-  redirect: 'error',
-} as const;
-
 export async function loadPreferences(signal: AbortSignal): Promise<PreferenceForm | null> {
-  const response = await fetch(ACCEPTTHIS_SIGNUP_URL, { ...requestOptions, signal });
+  const response = await fetch(`${AUTH_ROUTES.SIGNUP}/preferences`, {
+    credentials: 'include',
+    referrerPolicy: 'no-referrer',
+    cache: 'no-store',
+    redirect: 'error',
+    signal,
+  });
   if (response.status !== 200) return null;
   const data = await response.json();
   if (
@@ -45,32 +44,4 @@ export async function loadPreferences(signal: AbortSignal): Promise<PreferenceFo
   )
     return null;
   return data;
-}
-
-// The account already exists. A 202 requests verification and grants no permissions.
-export async function requestConfirmation(email: unknown, selection: SignupPreferences) {
-  if (
-    typeof email !== 'string' ||
-    !email.trim() ||
-    !Object.values(selection.choices).some(Boolean)
-  ) {
-    return false;
-  }
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 20000);
-  try {
-    const response = await fetch(ACCEPTTHIS_SIGNUP_URL, {
-      ...requestOptions,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal,
-      keepalive: true,
-      body: JSON.stringify({ email: email.trim(), ...selection }),
-    });
-    return response.status === 202;
-  } catch {
-    return false;
-  } finally {
-    window.clearTimeout(timer);
-  }
 }

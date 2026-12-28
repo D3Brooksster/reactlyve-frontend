@@ -1,9 +1,8 @@
-// Run after npm run build. Exercise the same rewrites and headers as serve dist.
+// Run after npm run build. Exercise the production server's rewrites and headers.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { readFile, readdir } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import handler from 'serve-handler';
+import { createSite } from './server.mjs';
 
 const config = JSON.parse(await readFile('dist/serve.json', 'utf8'));
 const pages = JSON.parse(await readFile('src/marketing/metadata.json', 'utf8'));
@@ -28,7 +27,7 @@ function checkInstallation(html, path) {
   assert.doesNotMatch(html, /<iframe\b|<(?:script|link)\b[^>]*(?:src|href)=["'](?:https?:)?\/\/(?!acceptthis\.co\.uk\/src\/|reactlyve\.com\/)/i, path);
   assert.match(html, /<meta name="referrer" content="no-referrer"/, path);
 }
-const server = createServer((req, res) => handler(req, res, { ...config, public: 'dist' }));
+const server = createSite(config);
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 async function get(path) {

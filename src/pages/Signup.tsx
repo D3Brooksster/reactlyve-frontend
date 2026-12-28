@@ -6,11 +6,20 @@ import SignupEmailChoices from '../components/common/SignupEmailChoices';
 import { ACCEPTTHIS_PREFERENCES_URL } from '../components/constants/acceptThis';
 import { AUTH_ROUTES } from '../components/constants/apiRoutes';
 import MainLayout from '../layouts/MainLayout';
-import { requestConfirmation, type SignupPreferences } from '../utils/signupPreferences';
+import type { SignupPreferences } from '../utils/signupPreferences';
 
 type Kind = 'terms' | 'acceptable';
 type Policy = { kind: Kind; version: number; emailRequired?: true };
 type SignupDetails = { challenge: string; policies: Policy[] };
+
+const marketingMessages = {
+  requested:
+    'Check your inbox for a link from AcceptThis. Confirm your email choices within 15 minutes.',
+  unchanged:
+    'Your signup didn’t change your email preferences. You can review them in the preference centre.',
+  unavailable:
+    'We couldn’t verify whether your email choices were saved. You can check them in the preference centre.',
+};
 
 function validDetails(data: SignupDetails, reviewing: boolean) {
   return (
@@ -37,7 +46,7 @@ export default function AccountAgreements({ onReviewed }: { onReviewed?: () => P
   const [details, setDetails] = useState<SignupDetails>();
   const [checked, setChecked] = useState<Kind[]>([]);
   const [preferences, setPreferences] = useState<SignupPreferences>();
-  const [confirmation, setConfirmation] = useState<'sending' | 'requested' | 'unavailable'>();
+  const [marketingStatus, setMarketingStatus] = useState<keyof typeof marketingMessages>();
   const [pending, setPending] = useState<'submit' | 'cancel'>();
   const [error, setError] = useState('');
   const [expired, setExpired] = useState(false);
@@ -79,7 +88,7 @@ export default function AccountAgreements({ onReviewed }: { onReviewed?: () => P
   const agreed = details?.policies.every(policy => checked.includes(policy.kind));
   async function finish(action: 'submit' | 'cancel') {
     if (
-      confirmation ||
+      marketingStatus ||
       pending ||
       !details ||
       (action === 'submit' && !agreed) ||
@@ -95,7 +104,7 @@ export default function AccountAgreements({ onReviewed }: { onReviewed?: () => P
           ? {
               challenge: details.challenge,
               agreements: details.policies.map(p => ({ ...p, agreed: true })),
-              ...(selection && { requestSignupEmail: true }),
+              ...(selection && { preferences: selection }),
             }
           : { challenge: details.challenge };
       const response = await fetch(endpoint, {
@@ -128,13 +137,12 @@ export default function AccountAgreements({ onReviewed }: { onReviewed?: () => P
         setError('Please reload to check your account status.');
         return;
       }
-      if (selection) {
-        // Use the address bound to this signup, even if another tab swaps accounts.
-        // The customer can continue immediately while the request is in flight.
-        setConfirmation('sending');
-        void requestConfirmation(result.signupEmail, selection).then(requested => {
-          setConfirmation(requested ? 'requested' : 'unavailable');
-        });
+      if (selection && result.marketing !== 'confirmed') {
+        setMarketingStatus(
+          result.marketing === 'requested' || result.marketing === 'unchanged'
+            ? result.marketing
+            : 'unavailable'
+        );
         return;
       }
       // Load the newly issued session before restoring the original destination.
@@ -163,17 +171,15 @@ export default function AccountAgreements({ onReviewed }: { onReviewed?: () => P
       <section className="card w-full max-w-lg sm:px-10 sm:py-10">
         <img className="mb-5" width="48" height="48" alt="" src="/reactlyve.svg" />
         <h1 className="text-3xl font-extrabold">
-          {confirmation ? 'Your account is ready' : reviewing ? 'Review our policies' : 'Create your Reactlyve account'}
+          {marketingStatus
+            ? 'Your account is ready'
+            : reviewing
+              ? 'Review our policies'
+              : 'Create your Reactlyve account'}
         </h1>
-        {confirmation ? (
+        {marketingStatus ? (
           <div className="mt-5 space-y-4">
-            <p role="status">
-              {confirmation === 'sending'
-                ? 'Requesting your confirmation email. You can continue now.'
-                : confirmation === 'requested'
-                  ? 'Check your inbox for a link from AcceptThis. Confirm your email choices within 15 minutes.'
-                  : 'We couldn’t confirm that an email was sent. You can choose your emails in the preference centre.'}
-            </p>
+            <p role="status">{marketingMessages[marketingStatus]}</p>
             <a
               href={ACCEPTTHIS_PREFERENCES_URL}
               target="_blank"

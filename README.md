@@ -64,7 +64,7 @@ reactlyve-frontend/
 
 ### Prerequisites
 
-- Node.js 16.x or higher
+- Node.js 22.12+ (tested with 22.24.0)
 - npm 7.x or higher
 
 ### Installation
@@ -116,6 +116,12 @@ To serve the built app locally:
 ```bash
 npm start
 ```
+
+`npm start` runs the Node server that serves the built site and relays the
+signed AcceptThis rotation POST to the API before static file handling.
+Follow the [Render routing and verification steps](docs/acceptthis-routing.md)
+before enabling automatic rotation. No AcceptThis credentials belong in this repo
+or the frontend service's environment.
 
 ### Public campaign links and pricing
 
@@ -294,26 +300,24 @@ account or data changes in Reactlyve.
 
 #### Optional signup emails
 
-Under **Consent database → Connect a signup form**, use the browser integration.
-It needs a verified domain, a published privacy notice and an enabled preference
-form. Reactlyve renders the current email marketing and product update prompts
-as separate unchecked boxes on new signups only. Other configured purposes
-such as SMS stay off in signup submissions. The hosted preference centre shows
-all configured purposes. Remove any unused prompts there if appropriate.
+Deploy the backend first. Follow its [AcceptThis activation guide](https://github.com/D3Brooksster/reactlyve-backend/blob/main/docs/acceptthis.md)
+and the [public receiver routing guide](docs/acceptthis-routing.md). All signup
+credentials and the encryption key belong exclusively to the backend.
+The frontend uses its existing Reactlyve API origin.
 
-Deploy the backend supporting `requestSignupEmail` before the frontend. A selection
-asks Reactlyve for the newly created account’s email in the successful signup
-response. The browser then sends only that address, the displayed form and
-privacy versions and the choices to AcceptThis. No signup token is needed.
-If nothing is selected, the marketing request is skipped. Optional email
-choices never gate account creation, policy review, cookie choices or recording.
+On a new signup, a separate credentialed `GET /api/auth/signup/preferences`
+loads the current AcceptThis wording and versions. If unavailable, the boxes
+stay hidden and signup continues. Email marketing and product updates start
+unchecked. Only an explicit selection adds `preferences: {form, privacy, choices}`
+to the existing signup POST. Other configured purposes stay false. No browser
+code supplies an email address or asserts email ownership.
 
-An accepted request only sends a one-time link. The customer must confirm within
-15 minutes for AcceptThis to record the first decision. Existing choices and
-withdrawals can only be changed through **Profile → Manage contact preferences**.
-If the email request fails or a version changes, direct the customer there.
-AcceptThis does not update mailing lists. Check current permissions and honour
-withdrawals before sending any campaigns.
+The backend submits choices after account creation. Verified Gmail and Google
+Workspace customers can continue immediately. Other customers confirm choices
+via a one-time link within 15 minutes. A pending or failed confirmation leaves
+the account usable. Existing choices and withdrawals can only be changed through
+**Profile → Manage contact preferences**. AcceptThis does not update mailing lists.
+Check current permissions and honour withdrawals before sending any campaigns.
 
 #### Published policies and agreements
 
