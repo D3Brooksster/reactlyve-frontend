@@ -1,9 +1,38 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { loadEnv } from 'vite';
 
 const origin = 'https://reactlyve.com';
 const pages = JSON.parse(await readFile('src/marketing/metadata.json', 'utf8'));
-const template = await readFile('dist/index.html', 'utf8');
+// Match the API origin compiled into the frontend, including local production
+// builds. Only a parsed origin, never the raw environment value, goes in CSP.
+const { VITE_API_URL } = loadEnv('production', process.cwd(), 'VITE_API_URL');
+const api = new URL(VITE_API_URL || 'https://api.reactlyve.com/api', origin);
+if (api.protocol !== 'https:' &&
+    !(api.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(api.hostname))) {
+  throw new Error('VITE_API_URL must use HTTPS outside local development');
+}
+const media = `'self' blob: ${api.origin} https://res.cloudinary.com`;
+const policy = [
+  "default-src 'self'",
+  "base-uri 'none'",
+  "object-src 'none'",
+  "frame-src 'none'",
+  "form-action 'self'",
+  "script-src 'self' https://acceptthis.co.uk/src/",
+  "worker-src 'self'",
+  // Toasts and animated components generate styles at runtime.
+  "style-src 'self' https://acceptthis.co.uk/src/ 'unsafe-inline'",
+  `img-src ${media} data: https://*.googleusercontent.com`,
+  `media-src ${media}`,
+  `connect-src 'self' ${api.origin} https://api.acceptthis.co.uk https://acceptthis.co.uk https://res.cloudinary.com`,
+].join('; ');
+
+// Protect static previews as well. Only an HTTP header can enforce frame-ancestors.
+const template = (await readFile('dist/index.html', 'utf8')).replace(
+  /<!-- page policy -->[\s\S]*?<!-- end page policy -->/,
+  () => `<!-- page policy --><meta http-equiv="Content-Security-Policy" content="${escapeHtml(policy)}" /><!-- end page policy -->`
+);
 const metadata = /<!-- page metadata -->[\s\S]*?<!-- end page metadata -->/;
 if (!metadata.test(template)) throw new Error('Missing page metadata in dist/index.html');
 
@@ -55,6 +84,18 @@ rewrites.push(
 );
 const cache = value => ({ key: 'Cache-Control', value });
 const headers = [
+  { source: '/**/*.html', headers: [
+    { key: 'Content-Security-Policy', value: `${policy}; frame-ancestors 'none'` },
+    { key: 'X-Frame-Options', value: 'DENY' },
+    { key: 'Referrer-Policy', value: 'no-referrer' },
+    { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=()' },
+  ] },
+  { source: '/**', headers: [{ key: 'X-Content-Type-Options', value: 'nosniff' }] },
+  // Workers get their own policy. Only the local media worker needs WebAssembly.
+  { source: '/assets/worker-*.js', headers: [{
+    key: 'Content-Security-Policy',
+    value: "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'",
+  }] },
   { source: '/private.html', headers: [
     cache('private, no-store'),
     { key: 'X-Robots-Tag', value: 'noindex, noarchive' },

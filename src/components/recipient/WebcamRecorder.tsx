@@ -1,5 +1,6 @@
 import { FFmpeg, type FileData } from '@ffmpeg/ffmpeg';
-import { fetchFile, toBlobURL } from '@ffmpeg/util';
+import { fetchFile } from '@ffmpeg/util';
+import { ffmpegCore, mediaBytes } from '../../utils/ffmpegCore';
 import { useState, useEffect, useRef } from 'react';
 import { Eye, EyeOff, LoaderCircle } from 'lucide-react';
 import useWebcam from '../../hooks/useWebcam';
@@ -19,7 +20,6 @@ interface WebcamRecorderProps {
   onReadyChange?: (isReady: boolean) => void;
 }
 
-const FFMPEG_CORE_BASE_URL = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm';
 const COMPRESSION_THRESHOLD_BYTES = 10 * 1024 * 1024;
 
 const WebcamRecorder = ({
@@ -116,23 +116,10 @@ const WebcamRecorder = ({
   useEffect(() => {
     if (!webcamInitialized) return;
     let active = true;
-    const load = async () => {
-      try {
-        const coreURL = await toBlobURL(
-          `${FFMPEG_CORE_BASE_URL}/ffmpeg-core.js`,
-          'text/javascript'
-        );
-        const wasmURL = await toBlobURL(
-          `${FFMPEG_CORE_BASE_URL}/ffmpeg-core.wasm`,
-          'application/wasm'
-        );
-        if (active) await ffmpeg.load({ coreURL, wasmURL });
-      } catch (error) {
-        // Compression is optional. The original video can still be sent.
-        console.warn('Video compression is unavailable', error);
-      }
-    };
-    void load();
+    void ffmpeg.load(ffmpegCore).catch(error => {
+      // Compression is optional. The original video can still be sent.
+      if (active) console.warn('Video compression is unavailable', error);
+    });
     return () => {
       active = false;
       ffmpeg.terminate();
@@ -181,7 +168,7 @@ const WebcamRecorder = ({
         await ffmpeg.deleteFile(inputFileName);
         await ffmpeg.deleteFile(outputFileName);
         if (data instanceof Uint8Array && data.length > 0) {
-          return new Blob([data.buffer], { type: 'video/mp4' });
+          return new Blob([mediaBytes(data)], { type: 'video/mp4' });
         }
       } catch (error) {
         console.warn('Compression failed. Using the original recording.', error);

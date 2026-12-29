@@ -105,7 +105,7 @@ const useMediaRecorder = ({
           const blob = new Blob(chunksRef.current, { type });
           setRecordedBlob(blob);
           setStatus('stopped');
-        } catch (err) {
+        } catch {
           setError(new Error('Error creating blob'));
           setStatus('error');
         }

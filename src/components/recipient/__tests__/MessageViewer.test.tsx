@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import api, { reactionsApi } from '../../../services/api';
 import View from '../../../pages/View';
 import { ThemeProvider } from '../../../context/ThemeContext';
+import { cleanReactionSessions } from '../reactionSessions';
 
 jest.mock('../../../services/api', () => ({
   __esModule: true,
@@ -153,8 +154,8 @@ it('waits for a verified passcode before loading protected content and prompting
   const router = createMemoryRouter([{ path: '/m/:id', element: <View /> }], {
     initialEntries: ['/m/link'],
   });
-  await act(async () => { render(<RouterProvider router={router} />); });
-  const input = screen.getByLabelText('Passcode');
+  render(<RouterProvider router={router} />);
+  const input = await screen.findByLabelText('Passcode');
   const submit = screen.getByRole('button', { name: /submit passcode/i });
   expect(input).toHaveAttribute('type', 'password');
   fireEvent.change(input, { target: { value: 'wrong' } });
@@ -172,7 +173,9 @@ it('waits for a verified passcode before loading protected content and prompting
   await finishRecording();
   expect(reactionsApi.init).toHaveBeenCalledWith('message', expect.any(String), 'Sam', 'link', 'correct');
   expect(localStorage.length).toBe(1);
-  expect(JSON.parse(localStorage.getItem(localStorage.key(0)!)!)).toEqual({ id: expect.any(String), started: true });
+  expect(JSON.parse(localStorage.getItem(localStorage.key(0)!)!)).toEqual({
+    id: expect.any(String), started: true, expiresAt: expect.any(Number),
+  });
 });
 
 it('lets recipients leave preview without starting a reaction or consuming the link', async () => {
@@ -315,6 +318,48 @@ it('reuses the session after a lost response and respects a server-side conflict
   expect(init.mock.calls[0][1]).toEqual(init.mock.calls[1][1]);
   expect(screen.getByText('Reaction already started')).toBeInTheDocument();
   expect(screen.queryByText('Finish recording')).toBeNull();
+});
+
+it('preserves legacy first takes and pending retries for a fixed 30 days, then cleans only reaction data', async () => {
+  const now = Date.now();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  const pending = 'reaction-session-message-link';
+  const started = 'reaction-session-other-used';
+  localStorage.setItem(pending, JSON.stringify({ id: 'pending-id', started: false }));
+  localStorage.setItem(started, JSON.stringify({ id: 'used-id', started: true }));
+  localStorage.setItem('reaction-session-corrupt', '{');
+  localStorage.setItem('unrelated', 'keep');
+  cleanReactionSessions();
+  const expiresAt = now + 30 * 86_400_000;
+  expect(JSON.parse(localStorage.getItem(started)!)).toEqual({ id: 'used-id', started: true, expiresAt });
+  expect(localStorage.getItem('reaction-session-corrupt')).toBeNull();
+
+  clock.mockReturnValue(now + 86_400_000);
+  cleanReactionSessions();
+  await openMessage();
+  (reactionsApi.uploadVideoToReaction as jest.Mock).mockResolvedValue({ data: { success: true } });
+  await finishRecording();
+  expect(reactionsApi.init).toHaveBeenCalledWith('message', 'pending-id', 'Sam', 'link', undefined);
+  expect(JSON.parse(localStorage.getItem(pending)!)).toEqual({ id: 'pending-id', started: true, expiresAt });
+
+  clock.mockReturnValue(expiresAt);
+  cleanReactionSessions();
+  expect(localStorage.length).toBe(1);
+  expect(localStorage.getItem('unrelated')).toBe('keep');
+});
+
+it('does not reuse an expired session and clears the retry marker when the API confirms expiry', async () => {
+  const key = 'reaction-session-message-link';
+  localStorage.setItem(key, JSON.stringify({ id: 'stale', started: true, expiresAt: Date.now() - 1 }));
+  await openMessage();
+  const init = reactionsApi.init as jest.Mock;
+  init.mockRejectedValueOnce({ isAxiosError: true, response: { status: 410 } });
+  fireEvent.change(screen.getByLabelText(/say hello/i), { target: { value: 'Sam' } });
+  fireEvent.click(screen.getByRole('checkbox'));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start Reaction' })); });
+  expect(init.mock.calls[0][1]).not.toBe('stale');
+  expect(screen.getByText('This link has expired')).toBeInTheDocument();
+  expect(localStorage.getItem(key)).toBeNull();
 });
 
 it('shows an expired one-time link on HTTP 410 without requesting the message', async () => {

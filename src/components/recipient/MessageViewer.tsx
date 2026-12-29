@@ -18,27 +18,9 @@ import { reactionsApi, repliesApi } from '../../services/api';
 import { getTransformedCloudinaryUrl } from '../../utils/mediaHelpers';
 import { MESSAGE_ERRORS, REACTION_ERRORS } from '../constants/errorMessages';
 import { useRetryAfter } from '../../hooks/useRetryAfter';
+import { newSession, reactionSessionKey, readSession, saveSession } from './reactionSessions';
 
 type RecordedReaction = { id: string; blob: Blob };
-type LinkSession = { id: string; started: boolean };
-
-function readSession(key: string): LinkSession | null {
-  try {
-    const stored = JSON.parse(localStorage.getItem(key) ?? 'null');
-    return typeof stored?.id === 'string' ? stored : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveSession(key: string, session: LinkSession) {
-  try {
-    localStorage.setItem(key, JSON.stringify(session));
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 const MAX_RETRIES = 3;
 const COUNTDOWN_SECONDS = 5;
@@ -50,7 +32,7 @@ interface MessageViewerProps {
 }
 
 const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
-  const sessionKey = `reaction-session-${message.id}-${linkId}`;
+  const sessionKey = reactionSessionKey(message.id, linkId);
   const [alreadyStarted, setAlreadyStarted] = useState(() => !!readSession(sessionKey)?.started);
   const [consent, setConsent] = useState(false);
   const [recording, setRecording] = useState<RecordedReaction | null>(null);
@@ -217,9 +199,9 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
   const handleStartReaction = async () => {
     if (!canStart || startInFlight.current) return;
 
-    // Persist only an opaque ID and whether the server accepted the start.
+    // Persist only the opaque ID, first-take status and expiry.
     // A lost init response must reuse the same session, even after a reload.
-    const session = readSession(sessionKey) ?? { id: uuidv4(), started: false };
+    const session = readSession(sessionKey) ?? newSession(uuidv4());
     if (session.started) {
       setAlreadyStarted(true);
       return;
@@ -235,14 +217,14 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
     try {
       const res = await reactionsApi.init(message.id, session.id, recipientName.trim(), linkId, passcode);
       if (!res.data.reactionId) throw new Error('Missing reaction ID');
-      saveSession(sessionKey, { id: session.id, started: true });
+      saveSession(sessionKey, { ...session, started: true });
       setReactionId(res.data.reactionId);
     } catch (error) {
       if (handleRateLimit(error)) return;
       const response = isAxiosError(error) ? error.response : undefined;
       const detail = String(response?.data?.error ?? '');
       if (response?.status === 409 && response.data?.code === 'REACTION_ALREADY_STARTED') {
-        saveSession(sessionKey, { id: session.id, started: true });
+        saveSession(sessionKey, { ...session, started: true });
         setAlreadyStarted(true);
       } else if (
         detail.includes('This user can no longer receive reaction at this time (limit reached)') ||
@@ -255,6 +237,7 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
         detail === MESSAGE_ERRORS.ALREADY_VIEWED ||
         /link expired/i.test(detail)
       ) {
+        saveSession(sessionKey, null);
         setSessionError(MESSAGE_ERRORS.LINK_EXPIRED);
       } else {
         setSessionError('We couldn’t start your reaction. Check your connection and try again.');

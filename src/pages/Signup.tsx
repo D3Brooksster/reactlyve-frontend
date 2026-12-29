@@ -40,7 +40,15 @@ function validDetails(data: SignupDetails, reviewing: boolean) {
   );
 }
 
-export default function AccountAgreements({ onReviewed }: { onReviewed?: () => Promise<boolean> }) {
+interface AccountAgreementsProps {
+  onReviewed?: () => Promise<boolean>;
+  location?: Pick<Location, 'replace'>;
+}
+
+export default function AccountAgreements({
+  onReviewed,
+  location = window.location,
+}: AccountAgreementsProps) {
   const reviewing = !!onReviewed;
   const endpoint = reviewing ? AUTH_ROUTES.AGREEMENTS : AUTH_ROUTES.SIGNUP;
   const [details, setDetails] = useState<SignupDetails>();
@@ -126,7 +134,7 @@ export default function AccountAgreements({ onReviewed }: { onReviewed?: () => P
       }
       if (!response.ok) throw new Error();
       if (action === 'cancel') {
-        window.location.replace('/login');
+        location.replace('/login');
         return;
       }
       const result = await response.json();
@@ -146,7 +154,7 @@ export default function AccountAgreements({ onReviewed }: { onReviewed?: () => P
         return;
       }
       // Load the newly issued session before restoring the original destination.
-      window.location.replace('/auth/success');
+      location.replace('/auth/success');
     } catch {
       if (reviewing) {
         setDetails(undefined);
@@ -188,7 +196,7 @@ export default function AccountAgreements({ onReviewed }: { onReviewed?: () => P
             >
               Open the AcceptThis preference centre
             </a>
-            <Button fullWidth onClick={() => window.location.replace('/auth/success')}>
+            <Button fullWidth onClick={() => location.replace('/auth/success')}>
               Continue to Reactlyve
             </Button>
           </div>

@@ -26,7 +26,7 @@ const itemStyle =
   'flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold data-focus:bg-neutral-100 dark:data-focus:bg-neutral-800';
 
 export default function Navbar() {
-  const { user, logout } = useAuth();
+  const { user, error, isSigningOut, logout } = useAuth();
   const navigate = useNavigate();
   const { pathname, hash } = useLocation();
   const links = user
@@ -37,6 +37,9 @@ export default function Navbar() {
       ]
     : publicLinks;
   const current = pathname.startsWith('/occasions/') ? '/occasions' : pathname + hash;
+  const signOut = async () => {
+    if (await logout()) navigate('/', { replace: true });
+  };
 
   return (
     <header className="relative z-30 border-b border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900">
@@ -137,13 +140,11 @@ export default function Navbar() {
                     </MenuItem>
                   ))}
                   {user && (
-                    <MenuItem>
+                    <MenuItem disabled={isSigningOut}>
                       <button
                         className={itemStyle}
-                        onClick={async () => {
-                          await logout();
-                          navigate('/');
-                        }}
+                        disabled={isSigningOut}
+                        onClick={signOut}
                       >
                         <LogOut size={16} aria-hidden="true" /> Sign out
                       </button>
@@ -155,6 +156,15 @@ export default function Navbar() {
           </Menu>
         </div>
       </nav>
+      {user && isSigningOut && <p role="status" className="page-width pb-3 text-sm">Signing out…</p>}
+      {user && error && (
+        <p role="alert" className="page-width pb-3 text-sm text-red-700 dark:text-red-300">
+          {error}{' '}
+          <button type="button" className="font-semibold underline" onClick={signOut}>
+            Retry sign-out
+          </button>
+        </p>
+      )}
     </header>
   );
 }

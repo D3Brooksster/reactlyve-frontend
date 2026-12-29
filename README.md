@@ -64,8 +64,8 @@ reactlyve-frontend/
 
 ### Prerequisites
 
-- Node.js 22.12+ (tested with 22.24.0)
-- npm 7.x or higher
+- Node.js 22.24.0 with its bundled npm matches CI. See `engines` in
+  `package.json` for the supported Node versions.
 
 ### Installation
 
@@ -79,7 +79,7 @@ reactlyve-frontend/
 2. Install dependencies:
 
    ```bash
-   npm install
+   npm ci --include=dev
    ```
 
 3. Create a `.env` file in the root directory with the following variables:
@@ -107,8 +107,9 @@ reactlyve-frontend/
 Install dependencies (including dev dependencies) and run the production build. Even for production builds the TypeScript compiler relies on dev packages such as `@types/jest` and `@types/node`, so avoid using `--omit=dev` when installing:
 
 ```bash
-npm install --legacy-peer-deps  # ensure dev dependencies are installed
+npm ci --include=dev
 npm run build
+node scripts/check-serving.mjs
 ```
 
 To serve the built app locally:
@@ -141,11 +142,15 @@ After Vite builds, [the metadata script](scripts/generate-marketing-pages.mjs) w
 Execute the test suite using:
 
 ```bash
-npm test
+npm test -- --runInBand
+npm run test:routing
+npm run lint
+npm audit
 ```
 
-The `test` script in `package.json` runs Jest with `NODE_ENV=test` so the tests
-use the correct environment settings.
+Jest sets `NODE_ENV=test` automatically when no environment is specified.
+The custom test environment uses the installed jsdom directly so its HTML
+parser can receive security updates independently of Jest.
 
 ## Key Components
 
@@ -181,6 +186,15 @@ These are abstracted into custom hooks:
 
 - `useWebcam` - Manages webcam access and permissions
 - `useMediaRecorder` - Manages video recording
+
+Vite bundles the installed FFmpeg core and WebAssembly binary as fingerprinted
+assets. The sender and recipient load them from the frontend origin.
+Update the FFmpeg packages together and verify a video conversion after upgrades.
+
+The browser retains a retry ID and first-take marker per reaction link for
+up to 30 days from the first attempt. The next app load removes expired
+records. Existing records without a timestamp get a single 30-day window on
+upgrade. The API remains responsible for enforcing link and reaction limits.
 
 ### Form Validation
 
@@ -252,7 +266,7 @@ Some common TypeScript errors and solutions:
 
 3. **Missing Jest/Node Types**: If you encounter errors like `Cannot find type definition file for 'jest'` or `'node'`, ensure you've installed dependencies first. Use:
    ```bash
-    npm install --legacy-peer-deps
+    npm ci --include=dev
    ```
    This installs all dev dependencies such as `@types/jest` and `@types/node` required for the TypeScript build. Avoid passing `--omit=dev` or `--production` when installing.
 
@@ -262,7 +276,16 @@ The application expects a backend API at `http://localhost:8000/api`. Ensure the
 
 ### Content Security Policy
 
-The `frame-ancestors` directive cannot be enforced through the `<meta>` tag included in `index.html`. Configure your backend server to send a `Content-Security-Policy` HTTP header that includes `frame-ancestors 'none';` (or any allowed origins). This header replaces the `<meta>` directive and ensures browsers block framing as intended.
+Use `npm start` for production. The build writes security headers into
+`dist/serve.json`, which the Node server applies to public pages, private
+routes and the media worker. Other hosting setups must apply the same
+headers. Vite preview does not exercise the production server.
+
+HTML pages block framing and allow scripts only from this origin and the
+AcceptThis SDK path. The media worker can compile WebAssembly without enabling
+JavaScript string evaluation. Set `VITE_API_URL` at build time, using HTTPS
+unless developing on loopback. Review the allowlist in
+`scripts/generate-marketing-pages.mjs` when changing media or consent providers.
 
 ### AcceptThis
 

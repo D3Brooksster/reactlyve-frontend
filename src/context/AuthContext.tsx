@@ -1,4 +1,4 @@
-import { type ReactNode, createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import { type ReactNode, createContext, startTransition, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { authApi, profileApi } from '../services/api';
 import { User } from '../types/user';
 import { API_BASE_URL } from '../components/constants/apiRoutes';
@@ -6,9 +6,10 @@ import { API_BASE_URL } from '../components/constants/apiRoutes';
 interface AuthContextType {
   user: User | null;
   isLoading: boolean;
+  isSigningOut: boolean;
   error: string | null;
   login: () => void;
-  logout: () => void;
+  logout: (options?: { accountDeleted: true }) => Promise<boolean>;
   isAuthenticated: boolean;
   refreshProfile: () => Promise<boolean>;
 }
@@ -17,26 +18,30 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
+  const [isSigningOut, setIsSigningOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
 
   useEffect(() => {
+    let active = true;
     const checkAuth = async () => {
       setIsLoading(true);
       setError(null);
 
       try {
         const response = await profileApi.getProfileMe();
-        setUser(response.data);
+        if (active) setUser(response.data);
       } catch (err) {
+        if (!active) return;
         console.error('Authentication failed:', err);
         setUser(null);
       } finally {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       }
     };
 
     checkAuth();
+    return () => { active = false; };
   }, []);
 
   const pendingRefresh = useRef(0);
@@ -81,16 +86,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const logout = async () => {
-    setIsLoading(true);
+  const logout = async (options?: { accountDeleted: true }) => {
+    // Keep protected pages and unsaved drafts mounted if the request fails.
+    setIsSigningOut(true);
+    setError(null);
     try {
       await authApi.logout();
-      setUser(null);
-    } catch (err) {
-      console.error('Logout failed:', err);
-      setError('Failed to logout');
+      // Clear the profile in the same transition as the caller's navigation.
+      // Otherwise the protected route can redirect to login before we reach home.
+      startTransition(() => setUser(null));
+      return true;
+    } catch {
+      // A confirmed account deletion must never leave a stale profile signed in.
+      if (options?.accountDeleted) {
+        setUser(null);
+        setError('Account deleted. We couldn’t confirm that your session cookie was cleared.');
+      } else {
+        setError('We couldn’t confirm sign-out. You may still be signed in.');
+      }
+      return false;
     } finally {
-      setIsLoading(false);
+      setIsSigningOut(false);
     }
   };
 
@@ -99,6 +115,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       value={{
         user,
         isLoading,
+        isSigningOut,
         error,
         login,
         logout,

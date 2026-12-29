@@ -148,6 +148,14 @@
     color-scheme: dark;
   }
 
+  /* Match the system before ThemeProvider restores a consented preference. */
+  @media (prefers-color-scheme: dark) {
+    body:not(.light):not(.dark) {
+      color-scheme: dark;
+      @apply bg-neutral-900 text-neutral-100;
+    }
+  }
+
   h1,
   h2,
   h3,

@@ -1,5 +1,6 @@
 import { FFmpeg } from '@ffmpeg/ffmpeg';
-import { fetchFile, toBlobURL } from '@ffmpeg/util';
+import { fetchFile } from '@ffmpeg/util';
+import { ffmpegCore, mediaBytes } from '../../utils/ffmpegCore';
 import { useState, useRef, useEffect } from 'react';
 import { Check, ImagePlus, X } from 'lucide-react';
 import { classNames } from '../../utils/classNames';
@@ -13,7 +14,6 @@ interface MediaUploaderProps {
   disabled?: boolean;
 }
 
-const FFMPEG_CORE_BASE_URL = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm';
 const COMPRESSION_THRESHOLD_BYTES = 20 * 1024 * 1024;
 const MAX_VIDEO_SECONDS = 30;
 
@@ -40,14 +40,9 @@ async function convertVideo(
   const ffmpeg = new FFmpeg();
   const stop = () => ffmpeg.terminate();
   signal.addEventListener('abort', stop);
-  let coreURL: string | undefined;
-  let wasmURL: string | undefined;
   try {
-    coreURL = await toBlobURL(`${FFMPEG_CORE_BASE_URL}/ffmpeg-core.js`, 'text/javascript');
     signal.throwIfAborted();
-    wasmURL = await toBlobURL(`${FFMPEG_CORE_BASE_URL}/ffmpeg-core.wasm`, 'application/wasm');
-    signal.throwIfAborted();
-    await ffmpeg.load({ coreURL, wasmURL });
+    await ffmpeg.load(ffmpegCore);
     ffmpeg.on('progress', ({ progress }) => {
       if (!signal.aborted) onProgress(Math.round(Math.max(0, Math.min(1, progress)) * 100));
     });
@@ -73,12 +68,10 @@ async function convertVideo(
     if (status !== 0) throw new Error('Conversion failed');
     const output = await ffmpeg.readFile('output.mp4');
     if (!(output instanceof Uint8Array) || !output.length) throw new Error('Invalid video');
-    return new File([output], file.name.replace(/\.[^/.]+$/, '_c.mp4'), { type: 'video/mp4' });
+    return new File([mediaBytes(output)], file.name.replace(/\.[^/.]+$/, '_c.mp4'), { type: 'video/mp4' });
   } finally {
     signal.removeEventListener('abort', stop);
     ffmpeg.terminate();
-    if (coreURL) URL.revokeObjectURL(coreURL);
-    if (wasmURL) URL.revokeObjectURL(wasmURL);
   }
 }
 

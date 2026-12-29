@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef } from 'react';
-import { isAllowedFileType, isAllowedFileSize } from '../../utils/validators';
+import { isAllowedFileType } from '../../utils/validators';
 import { formatBytes } from '../../utils/formatters';
 import { compressImage } from '../../utils/mediaHelpers';
 import { classNames } from '../../utils/classNames';

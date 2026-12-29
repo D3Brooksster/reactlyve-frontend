@@ -23,7 +23,6 @@ const ReactionViewer: React.FC<ReactionViewerProps> = ({
   reaction,
   messageSummary,
   onDeleteReaction,
-  showCloseButton = false,
   className,
 }) => {
   const [isPlaying, setIsPlaying] = useState(true);
@@ -162,7 +161,7 @@ const ReactionViewer: React.FC<ReactionViewerProps> = ({
               try {
                 await reactionsApi.submitForManualReview(reaction.id);
                 toast.success('Submitted for manual review');
-              } catch (err) {
+              } catch {
                 toast.error('Failed to submit for review');
               } finally {
                 setIsSubmittingReview(false);

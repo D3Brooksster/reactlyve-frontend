@@ -18,8 +18,27 @@ embed.search = new URLSearchParams({
 
 // Exercise the generated public pages and the separate no-store shell. The browser
 // can fetch static tags and resource hints even before a consent callback runs.
-function checkInstallation(html, path) {
+function checkInstallation(html, headers, path) {
+  const policy = headers.get('content-security-policy');
+  assert.ok(policy, path);
+  const directives = new Map(policy.split(';').map(rule => {
+    const [name, ...values] = rule.trim().split(/\s+/);
+    return [name, values];
+  }));
+  assert.deepEqual(directives.get('script-src'), ["'self'", sdk], path);
+  assert.deepEqual(directives.get('worker-src'), ["'self'"], path);
+  for (const name of ['frame-ancestors', 'base-uri', 'object-src']) {
+    assert.deepEqual(directives.get(name), ["'none'"], path);
+  }
+  assert.doesNotMatch(policy, /(?:^|\s)(?:https?:|wss?:|\*|'unsafe-eval')(?:[;\s]|$)/, path);
+  assert.equal(headers.get('x-frame-options'), 'DENY', path);
+  assert.equal(headers.get('x-content-type-options'), 'nosniff', path);
+  assert.equal(headers.get('referrer-policy'), 'no-referrer', path);
+  assert.match(headers.get('permissions-policy'), /camera=\(self\), microphone=\(self\)/, path);
+  const fallback = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/);
+  assert.equal(fallback?.[1], policy.replace("; frame-ancestors 'none'", ''), path);
   const scripts = html.match(/<script\b[^>]*>/gi) ?? [];
+  assert.ok(scripts.every(tag => tag.includes(' src=')), 'Unexpected inline script on ' + path);
   assert.equal(scripts[0], `<script src="${sdk}guard.js">`, path);
   assert.equal(scripts[1]?.replace(/\s+/g, ' ').replace(' >', '>').replaceAll('&amp;', '&'),
     `<script type="module" src="${embed}">`, path);
@@ -39,7 +58,7 @@ async function get(path) {
 try {
   for (const path of new Set([...Object.keys(pages), '/privacy', '/cookie-policy'])) {
     const { headers, body } = await get(path);
-    checkInstallation(body, path);
+    checkInstallation(body, headers, path);
     assert.equal(headers.get('x-robots-tag'), null, path);
     assert.doesNotMatch(body, /noindex/, path);
   }
@@ -47,18 +66,34 @@ try {
     '/signup', '/dashboard', '/profile', '/admin', '/create', '/auth/success?code=test',
     '/pricing/request/plus', '/pricing/request/special-occasion']) {
     const { headers, body } = await get(path);
-    checkInstallation(body, path);
+    checkInstallation(body, headers, path);
     assert.equal(headers.get('cache-control'), 'private, no-store', path);
     assert.match(headers.get('x-robots-tag'), /noindex/, path);
     assert.match(body, /name="robots" content="noindex/, path);
   }
-  const bundle = (await readdir('dist/assets')).find(file => file.endsWith('.js'));
-  assert.match((await get('/assets/' + bundle)).headers.get('cache-control'), /immutable/);
+  const assets = await readdir('dist/assets');
+  for (const [extension, name, type] of [
+    ['js', '@ffmpeg/core', /javascript/],
+    ['wasm', '@ffmpeg/core/wasm', /^application\/wasm/],
+  ]) {
+    const files = assets.filter(file => file.startsWith('ffmpeg-core-') && file.endsWith('.' + extension));
+    assert.equal(files.length, 1, 'Expected one local ' + name + ' asset');
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/assets/${files[0]}`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), type);
+    assert.match(response.headers.get('cache-control'), /immutable/);
+    const installed = await readFile(new URL(import.meta.resolve(name)));
+    assert.ok(installed.equals(Buffer.from(await response.arrayBuffer())), name + ' differs from lockfile install');
+  }
+  const worker = assets.find(file => /^worker-.*\.js$/.test(file));
+  assert.ok(worker, 'Missing FFmpeg worker');
+  const workerHeaders = (await get('/assets/' + worker)).headers;
+  assert.match(workerHeaders.get('content-security-policy'), /script-src 'self' 'wasm-unsafe-eval'/);
   const security = await get('/.well-known/security.txt');
   assert.match(security.headers.get('content-type'), /^text\/plain/);
   assert.match(security.body, /^Contact: mailto:support@reactlyve\.com/m);
   assert.ok(Date.parse(security.body.match(/^Expires: (.+)/m)?.[1]) > Date.now());
-  console.log('Public pages, private routes, AcceptThis installation, static bundle and security.txt passed.');
+  console.log('Public and private routes, CSP, AcceptThis, local FFmpeg and security.txt passed.');
 } finally {
   server.close();
 }

@@ -69,8 +69,8 @@ export default function ProfilePage() {
       await profileApi.deleteProfileMe();
       toast.success('Account deleted');
       setConfirm(false);
-      logout();
-      navigate('/login');
+      await logout({ accountDeleted: true });
+      navigate('/login', { replace: true });
     } catch (err) {
       toast.error(
         (isAxiosError(err) && err.response?.data?.message) ||

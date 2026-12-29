@@ -4,6 +4,27 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    open-pull-requests-limit: 10
+    # Retain GitHub's release-age check for routine updates. Security updates
+    # are exempt. Recheck recently published overrides on the next run.
+    groups:
+      jest:
+        patterns: ["jest", "@jest/*", "@types/jest", "babel-jest", "ts-jest", "jsdom"]
+        update-types: ["minor", "patch"]
+      lint:
+        patterns: ["eslint*", "@eslint/*", "@typescript-eslint/*", "typescript-eslint", "globals"]
+        update-types: ["minor", "patch"]
+      runtime:
+        dependency-type: "production"
+        update-types: ["minor", "patch"]
+      development:
+        dependency-type: "development"
+        update-types: ["minor", "patch"]
+    ignore:
+      # ts-jest and typescript-eslint do not yet support TypeScript 7.
+      # This applies to version updates only, keeping security updates enabled.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

@@ -1,6 +1,8 @@
 module.exports = {
   preset: 'ts-jest',
   testEnvironment: '<rootDir>/jest.environment.cjs',
+  // Allow for cold jsdom startup and first-render work on slower CI runners.
+  testTimeout: 20_000,
   transform: {
     '^.+\\.(ts|tsx)$': ['ts-jest', {
       tsconfig: 'tsconfig.app.json', // Point to the config with actual compiler options

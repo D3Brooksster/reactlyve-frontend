@@ -8,6 +8,7 @@ import Modal from '../common/Modal';
 import Input from '../common/Input';
 import { messagesApi } from '../../services/api';
 import toast from 'react-hot-toast';
+import { QRCodeSVG } from 'qrcode.react';
 
 interface MessageDetailsProps {
   message: Message;
@@ -80,12 +81,6 @@ const MessageDetails: React.FC<MessageDetailsProps> = ({ message, onDeleteReacti
     } finally {
       setIsUpdating(false);
     }
-  };
-
-  const getQrCodeUrl = () => {
-    if (!normalizedMessage.shareableLink) return '';
-    const encodedUrl = encodeURIComponent(normalizedMessage.shareableLink);
-    return `https://chart.googleapis.com/chart?cht=qr&chl=${encodedUrl}&chs=250x250&choe=UTF-8&chld=L|2`;
   };
 
   useEffect(() => {
@@ -162,13 +157,15 @@ const MessageDetails: React.FC<MessageDetailsProps> = ({ message, onDeleteReacti
             {showQrCode ? 'Hide QR Code' : 'Show QR Code'}
           </Button>
         </div>
-        {showQrCode && (
+        {showQrCode && normalizedMessage.shareableLink && (
           <div className="mt-4 flex flex-col items-center">
             <div className="p-2 bg-white rounded-lg shadow-sm inline-block">
-              <img 
-                src={getQrCodeUrl()} 
-                alt="QR Code for shareable link" 
-                className="w-48 h-48 md:w-56 md:h-56" // Responsive size
+              <QRCodeSVG
+                value={normalizedMessage.shareableLink}
+                title="QR Code for shareable link"
+                size={250}
+                marginSize={2}
+                className="w-48 h-48 md:w-56 md:h-56"
               />
             </div>
             <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400">

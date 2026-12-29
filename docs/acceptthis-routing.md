@@ -18,8 +18,8 @@ headers, refuses redirects and allows 11 seconds for delivery. Only a backend
    token **only on the backend** as described in its deployment instructions.
 2. Use a Render [Node web service](https://render.com/docs/web-services) for
    `reactlyve-frontend`. Keep the existing public Vite settings. Use Node
-   22.12+ and set the build command to
-   `npm ci --include=dev --legacy-peer-deps && npm run build` and the start
+   22.24.0 and set the build command to
+   `npm ci --include=dev && npm run build` and the start
    command to `npm start`. The server listens on `0.0.0.0` using Render's
    `PORT`. Use `/` for a frontend health check. Keep both services on
    [always-on instances](https://render.com/docs/free#spinning-down-on-idle)

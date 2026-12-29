@@ -272,25 +272,11 @@ export const getTransformedCloudinaryUrl = (
 
   if (parts.length === 2) {
     const baseUrl = parts[0];
-    let pathAfterUpload = parts[1];
+    const pathAfterUpload = parts[1];
 
     const regex = /^(?:(.*?\/)(v\d+\/.*)|(.*))$/;
     const match = pathAfterUpload.match(regex);
-    let publicPath = '';
-
-    if (match) {
-      if (match[2]) {
-        publicPath = match[2];
-      } else if (match[3]) {
-        publicPath = match[3];
-      } else {
-        publicPath = pathAfterUpload;
-        // console.warn(`[getTransformedCloudinaryUrl] Warning: Could not reliably parse path "${pathAfterUpload}" using regex. Using full path. Original URL: "${originalUrl}"`); // Removed
-      }
-    } else {
-      publicPath = pathAfterUpload;
-      // console.error(`[getTransformedCloudinaryUrl] CRITICAL: Regex failed to match path "${pathAfterUpload}". This indicates a flaw in the regex or an unexpected URL structure. Using full path. Original URL: "${originalUrl}"`); // Removed
-    }
+    const publicPath = match?.[2] || match?.[3] || pathAfterUpload;
 
     const newUrl = `${baseUrl}${uploadMarker}${transformationString}/${publicPath}`;
     // console.log(`[getTransformedCloudinaryUrl] Output - New URL: "${newUrl}"`); // Removed

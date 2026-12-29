@@ -62,16 +62,20 @@ export default function PlanDialog({ user, onUpdate, onClose }: PlanDialogProps)
       } else if (grant && isAxiosError(err) && err.response?.status === 409) {
         // Never retry a credit grant automatically when another request changed the balance.
         setChoice(undefined);
+        const reloadMessage = 'The balance changed. Reload the page to check it before trying again.';
         try {
           const { data } = await adminApi.getUserDetails(user.id);
           const latest = normalizeUser(data);
-          if (latest?.id !== user.id) throw new Error('Unexpected account');
+          if (latest?.id !== user.id) {
+            setError(reloadMessage);
+            return;
+          }
           onUpdate(latest);
           setError(
             'The credit balance changed. Review the updated balance before adding a credit.'
           );
         } catch {
-          setError('The balance changed. Reload the page to check it before trying again.');
+          setError(reloadMessage);
         }
       } else {
         setError('Could not confirm the change. Refresh the account before trying again.');

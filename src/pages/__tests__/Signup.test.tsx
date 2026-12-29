@@ -17,6 +17,7 @@ jest.mock('../../components/constants/apiRoutes', () => ({
 const originalFetch = window.fetch;
 const request = jest.fn();
 const contactRequest = jest.fn();
+const replace = jest.fn();
 const contactEndpoint = '/api/auth/signup/preferences';
 const contactForm = {
   domain: 'reactlyve.com',
@@ -56,7 +57,7 @@ async function openSignup(onReviewed?: () => Promise<boolean>) {
   await act(async () => {
     render(
       <MemoryRouter>
-        <Signup onReviewed={onReviewed} />
+        <Signup onReviewed={onReviewed} location={{ replace }} />
       </MemoryRouter>
     );
   });
@@ -217,30 +218,22 @@ it('does not request an email or submit contact choices when both options are un
 });
 
 it('continues immediately after a verified opt-in without a second submission or email prompt', async () => {
-  const replace = jest.fn();
-  const location = jest
-    .spyOn(window, 'location', 'get')
-    .mockReturnValue({ ...window.location, replace });
-  try {
-    request
-      .mockResolvedValueOnce(response(200, { challenge, policies }))
-      .mockResolvedValueOnce(response(200, { success: true, marketing: 'confirmed' }));
-    contactRequest.mockResolvedValueOnce(response(200, contactForm));
-    await openSignup();
-    acceptPolicies();
-    fireEvent.click(screen.getByRole('checkbox', { name: contactForm.labels.email }));
-    const submit = screen.getByRole('button', { name: 'Create account' });
-    fireEvent.click(submit);
-    expect(submit).toBeDisabled();
-    fireEvent.click(submit);
-    await waitFor(() => expect(replace).toHaveBeenCalledWith('/auth/success'));
-    expect(replace).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText(/check your inbox/i)).toBeNull();
-    expect(request).toHaveBeenCalledTimes(2);
-    expect(contactRequest).toHaveBeenCalledTimes(1);
-  } finally {
-    location.mockRestore();
-  }
+  request
+    .mockResolvedValueOnce(response(200, { challenge, policies }))
+    .mockResolvedValueOnce(response(200, { success: true, marketing: 'confirmed' }));
+  contactRequest.mockResolvedValueOnce(response(200, contactForm));
+  await openSignup();
+  acceptPolicies();
+  fireEvent.click(screen.getByRole('checkbox', { name: contactForm.labels.email }));
+  const submit = screen.getByRole('button', { name: 'Create account' });
+  fireEvent.click(submit);
+  expect(submit).toBeDisabled();
+  fireEvent.click(submit);
+  await waitFor(() => expect(replace).toHaveBeenCalledWith('/auth/success'));
+  expect(replace).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/check your inbox/i)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(contactRequest).toHaveBeenCalledTimes(1);
 });
 
 it.each([

@@ -103,7 +103,7 @@
       const domain = hostname.replace(/^www\./, '');
       const path = pathname === '/' ? '' : pathname;
       return domain + path;
-    } catch (error) {
+    } catch {
       return url;
     }
   };

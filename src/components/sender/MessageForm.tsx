@@ -18,6 +18,9 @@ import LinkGenerator, { type OneTimeLink } from './LinkGenerator';
 const MIN_PASSCODE_LENGTH = 4;
 const MAX_MESSAGE_LENGTH = 500;
 
+// Use Zod's interpreter so validation never probes for dynamic code execution.
+z.config({ jitless: true });
+
 const messageSchema = z
   .object({
     message: z

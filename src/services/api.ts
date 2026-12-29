@@ -24,9 +24,10 @@ api.interceptors.response.use(
       window.dispatchEvent(new Event('reactlyve:policy-review'));
       return Promise.reject(error);
     }
-    // These forms show inline validation and the server's retry countdown.
+    // These actions show their own errors and retry controls.
     const url = error.config?.url ?? '';
     if (
+      url === AUTH_ROUTES.LOGOUT ||
       code === 'SUBSCRIPTION_AGREEMENT_REQUIRED' ||
       code === 'SUBSCRIPTION_AGREEMENT_UNAVAILABLE' ||
       url.endsWith('/verify-passcode') ||
@@ -63,7 +64,7 @@ api.interceptors.response.use(
 // (e.g., response.data.user.googleId, response.data.user.createdAt)
 export const authApi = {
   getUser: () => api.get(AUTH_ROUTES.USER),
-  logout: () => api.post(AUTH_ROUTES.LOGOUT),
+  logout: () => api.post(AUTH_ROUTES.LOGOUT, undefined, { timeout: 10_000 }),
 };
 
 // ------------------ MESSAGES API ------------------

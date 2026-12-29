@@ -35,7 +35,7 @@ export const isEmpty = (value: string): boolean => {
     try {
       new URL(url);
       return true;
-    } catch (error) {
+    } catch {
       return false;
     }
   };
