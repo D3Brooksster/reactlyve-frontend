@@ -24,6 +24,26 @@ The critical moment is opening a surprise. A recipient needs to know who will re
 - The recorder sends the first clip automatically. The recipient can replay it in the original tab and retry that same clip if delivery fails. The server refuses a replacement. Closing the tab before upload completes can lose the clip. The sender retains deletion controls.
 - **Opened** means a recording session began. **Processing** means a video arrived and is awaiting review. **Ready to watch** means it can be played. **Video unavailable** indicates a rejected recording. A reply without a video is counted separately. Refresh the dashboard to check progress.
 
+## Policy and Google signup checks
+
+See **Create account** on [desktop](ui/google-signup.png) and the
+[mobile panel with keyboard focus](ui/google-signup-mobile.png). The screenshots
+use sample versions from local tests. The running app reads the current versions
+from the backend.
+
+Local Chromium checks used the production build with simulated provider and API
+responses. At 390 pixels, opening a linked edition with Enter preserved the
+original tab and its checked box. Both Google paths returned to the selected
+paid plan. A new user could cancel or leave all optional emails off. A returning
+user with current receipts skipped signup. Confirming the Subscription Terms
+only made an email draft available.
+
+At 320 pixels, all six policy pages fit without horizontal scrolling. Checks
+covered an unavailable edition, both signed-out privacy actions, and opening
+Cookie choices with the keyboard after the manager became available. A guest
+could preview simulated camera and microphone input, select the separate
+recording agreement, turn off both tracks and decline without an upload.
+
 ## Remaining device checks
 
 Use a staging account, Safari on a physical iPhone and Chrome on a physical Android device. On each phone, open a passcode-protected one-time link through a messaging app. Deny permission, retry, cancel the preview, then consent and start. Check that the surprise appears only after the countdown. Interrupt the connection during upload and retry in the same tab. Confirm playback with sound and exactly one complete reaction in the dashboard. Open the same URL on the other phone and verify it has expired. Check that native sharing omits the passcode.

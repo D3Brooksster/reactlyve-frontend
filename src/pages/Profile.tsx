@@ -11,6 +11,7 @@ import Button from '../components/common/Button';
 import Modal from '../components/common/Modal';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import PolicyConfirmations from '../components/common/PolicyConfirmations';
+import PolicyNavigation from '../components/common/PolicyNavigation';
 import { ACCEPTTHIS_PREFERENCES_URL } from '../components/constants/acceptThis';
 import DashboardLayout from '../layouts/DashboardLayout';
 
@@ -190,16 +191,16 @@ export default function ProfilePage() {
             </section>
           </div>
 
-          {!profile.policyReview ? (
-            <PolicyConfirmations />
-          ) : profile.policyReview !== 'current' ? (
-            <section className="mt-6 border-t border-neutral-200 pt-5 dark:border-neutral-700">
-              <h2 className="font-semibold">Account policies</h2>
+          <section className="mt-6 border-t border-neutral-200 pt-5 dark:border-neutral-700">
+            <h2 className="mb-3 font-semibold">Account policies</h2>
+            <PolicyNavigation placement="profile" />
+            {profile.policyReview && profile.policyReview !== 'current' && (
               <Link className="mt-2 inline-block underline" to="/dashboard">
                 Review the policies needed to continue
               </Link>
-            </section>
-          ) : null}
+            )}
+          </section>
+          {!profile.policyReview && <PolicyConfirmations />}
 
           {!guest && (
             <section className="mt-6 border-t border-neutral-200 pt-5 dark:border-neutral-700">

@@ -8,7 +8,7 @@ interface AuthContextType {
   isLoading: boolean;
   isSigningOut: boolean;
   error: string | null;
-  login: () => void;
+  login: (signupAttempt?: string) => void;
   logout: (options?: { accountDeleted: true }) => Promise<boolean>;
   isAuthenticated: boolean;
   refreshProfile: () => Promise<boolean>;
@@ -69,16 +69,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [userId]);
 
-  const login = () => {
+  const login = (signupAttempt?: string) => {
     setIsLoading(true);
-    const loginUrl = `${API_BASE_URL}/auth/google`;
     try {
-      const { hostname } = new URL(loginUrl);
+      const loginUrl = new URL(`${API_BASE_URL}/auth/google`);
       const allowedHosts = ['localhost', 'api.reactlyve.com'];
-      if (!allowedHosts.includes(hostname)) {
+      if (!allowedHosts.includes(loginUrl.hostname)) {
         throw new Error('Untrusted redirect host');
       }
-      window.location.href = loginUrl;
+      if (signupAttempt) loginUrl.searchParams.set('signup', signupAttempt);
+      window.location.href = loginUrl.href;
     } catch (err) {
       console.error('Invalid login redirect:', err);
       setError('Unable to start login process.');

@@ -13,6 +13,9 @@ jest.mock('../../context/AuthContext', () => ({
   useAuth: () => ({ user: mockUser, isLoading: false, login: mockLogin }),
 }));
 jest.mock('../../components/common/Navbar', () => () => null);
+jest.mock('../../components/constants/apiRoutes', () => ({
+  AUTH_ROUTES: { SIGNUP: '/api/auth/signup' },
+}));
 
 function visit(path: string) {
   return render(
@@ -53,7 +56,7 @@ it.each([
   const openPreferences = jest.fn();
   window.AcceptThis = { getState: () => state, openPreferences };
   const login = visit(path);
-  fireEvent.click(await screen.findByRole('button', { name: 'Cookie settings' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Cookie choices' }));
   expect(openPreferences).toHaveBeenCalledTimes(1);
   expect(mockLogin).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));

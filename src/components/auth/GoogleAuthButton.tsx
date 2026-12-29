@@ -1,27 +1,23 @@
-import { useAuth } from '../../context/AuthContext';
-import { rememberDestination } from '../../utils/signInDestination';
 import Button from '../common/Button';
 
 export default function GoogleAuthButton({
-  destination = '/dashboard',
-  className,
+  onClick,
+  isLoading,
+  disabled,
 }: {
-  destination?: string;
-  className?: string;
+  onClick?: () => void;
+  isLoading: boolean;
+  disabled?: boolean;
 }) {
-  const { login, isLoading } = useAuth();
   return (
     <Button
-      type="button"
+      type={onClick ? 'button' : 'submit'}
       fullWidth
       size="lg"
       variant="outline"
-      className={className}
+      disabled={disabled}
       isLoading={isLoading}
-      onClick={() => {
-        rememberDestination(destination);
-        login();
-      }}
+      onClick={onClick}
       leftIcon={
         <svg
           aria-hidden="true"
@@ -49,7 +45,7 @@ export default function GoogleAuthButton({
         </svg>
       }
     >
-      Sign in with Google
+      {onClick ? 'Sign in with Google' : 'Sign up with Google'}
     </Button>
   );
 }

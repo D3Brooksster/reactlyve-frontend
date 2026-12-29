@@ -80,7 +80,7 @@ it('shows only the outstanding version to an existing account and refreshes afte
   expect(checkbox).toHaveAccessibleDescription(/send your account email address to AcceptThis/);
   expect(screen.getByRole('link', { name: /read acceptable use policy/i })).toHaveAttribute(
     'href',
-    'https://api.acceptthis.co.uk/p/3b7e89a8-3c94-4bbd-a228-fb6d2475bdfb/acceptable?area=*&lang=en&source=2&v=2'
+    '/acceptable-use?v=2'
   );
   expect(checkbox).not.toBeChecked();
   expect(screen.getByRole('link', { name: /manage or delete/i })).toHaveAttribute(
@@ -129,7 +129,7 @@ it('requires both explicit choices and submits only the displayed versions for t
   expect(submit).toBeDisabled();
   expect(screen.getByRole('link', { name: /read terms of use/i })).toHaveAttribute(
     'href',
-    'https://api.acceptthis.co.uk/p/3b7e89a8-3c94-4bbd-a228-fb6d2475bdfb/terms?area=*&lang=en&source=4&v=4'
+    '/terms?v=4'
   );
   fireEvent.click(terms);
   expect(submit).toBeDisabled();
@@ -168,8 +168,15 @@ it('sends only the selected options and displayed versions with signup, then exp
   }
   expect(screen.getByRole('link', { name: /privacy notice \(version 2\)/i })).toHaveAttribute(
     'href',
-    'https://api.acceptthis.co.uk/p/3b7e89a8-3c94-4bbd-a228-fb6d2475bdfb/privacy?area=*&lang=en&v=2'
+    '/privacy?v=2'
   );
+  expect(screen.getByRole('link', { name: /withdraw your choices/i })).toHaveAttribute(
+    'href',
+    '/privacy#privacy-requests'
+  );
+  fireEvent.click(screen.getByRole('link', { name: /privacy notice \(version 2\)/i }));
+  expect(email).not.toBeChecked();
+  expect(updates).not.toBeChecked();
   expect(screen.queryByText(contactForm.labels.sms)).toBeNull();
   expect(contactRequest).toHaveBeenCalledWith(
     contactEndpoint,
@@ -388,4 +395,66 @@ it('can cancel without agreeing or submitting any receipts', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('expired');
   expect(request).toHaveBeenCalledTimes(2);
   expect(contactRequest).toHaveBeenCalledTimes(1);
+});
+
+it('shows a summary after Google and finishes only on Create account, without asking again', async () => {
+  request
+    .mockResolvedValueOnce(response(200, { challenge, approved: policies, policies: [] }))
+    .mockResolvedValueOnce(response(200, { success: true }));
+  contactRequest.mockResolvedValueOnce(response(200, contactForm));
+  await openSignup();
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('link', { name: /Terms of Use/i })).toHaveAttribute('href', '/terms?v=4');
+  expect(screen.getByRole('link', { name: /Acceptable Use Policy/i })).toHaveAttribute(
+    'href',
+    '/acceptable-use?v=2'
+  );
+  expect(screen.queryByRole('checkbox', { name: /I agree/i })).toBeNull();
+  expect(screen.getByRole('checkbox', { name: contactForm.labels.email })).not.toBeChecked();
+  expect(replace).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+  await waitFor(() => expect(replace).toHaveBeenCalledWith('/auth/success'));
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ challenge, agreements: [] });
+});
+
+it('asks only for the edition changed during Google sign-in', async () => {
+  const current = { kind: 'acceptable', version: 3 };
+  request
+    .mockResolvedValueOnce(
+      response(200, { challenge, approved: [policies[0]], policies: [current] })
+    )
+    .mockResolvedValueOnce(response(200, { success: true }));
+  await openSignup();
+  expect(screen.getByRole('link', { name: /version 3/i })).toHaveAttribute(
+    'href',
+    '/acceptable-use?v=3'
+  );
+  expect(screen.getByRole('checkbox')).not.toBeChecked();
+  const submit = screen.getByRole('button', { name: 'Create account' });
+  expect(submit).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(submit);
+  await waitFor(() => expect(replace).toHaveBeenCalledWith('/auth/success'));
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({
+    challenge,
+    agreements: [{ ...current, agreed: true }],
+  });
+});
+
+it('discards a prepared signup and never sends checked email choices on cancellation', async () => {
+  request
+    .mockResolvedValueOnce(response(200, { challenge, approved: policies, policies: [] }))
+    .mockResolvedValueOnce(response(200));
+  contactRequest.mockResolvedValueOnce(response(200, contactForm));
+  await openSignup();
+  fireEvent.click(screen.getByRole('checkbox', { name: contactForm.labels.email }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel signup' }));
+  await waitFor(() => expect(replace).toHaveBeenCalledWith('/login'));
+  expect(request).toHaveBeenLastCalledWith(
+    '/api/auth/signup',
+    expect.objectContaining({
+      method: 'DELETE',
+      body: JSON.stringify({ challenge }),
+    })
+  );
 });

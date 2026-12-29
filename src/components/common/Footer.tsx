@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
-import toast from 'react-hot-toast';
 import { BILLING_EMAIL } from '../constants/contact';
 import Brand from './Brand';
+import PolicyNavigation from './PolicyNavigation';
 
 export default function Footer() {
   return (
@@ -21,28 +21,7 @@ export default function Footer() {
           </nav>
           <span>© {new Date().getFullYear()} Reactlyve</span>
         </div>
-        <nav
-          aria-label="Policies, privacy and cookie settings"
-          className="mt-5 flex flex-wrap justify-center gap-x-6 gap-y-3 border-t border-neutral-200 pt-5 dark:border-neutral-700 [&_a:hover]:underline"
-        >
-          <Link to="/terms">Terms of Use</Link>
-          <Link to="/acceptable-use">Acceptable Use Policy</Link>
-          <Link to="/subscription-terms">Subscription Terms</Link>
-          <Link to="/privacy">Privacy Notice</Link>
-          <Link to="/privacy#privacy-requests">Privacy requests</Link>
-          <Link to="/ai-use">AI Use Notice</Link>
-          <Link to="/cookie-policy">Cookie Policy</Link>
-          <button
-            type="button"
-            className="hover:underline"
-            onClick={() => {
-              if (window.AcceptThis) window.AcceptThis.openPreferences();
-              else toast.error('Cookie settings are unavailable. Please reload the page and try again.');
-            }}
-          >
-            Cookie settings
-          </button>
-        </nav>
+        <PolicyNavigation placement="footer" />
       </div>
     </footer>
   );

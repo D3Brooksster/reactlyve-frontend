@@ -32,6 +32,13 @@ it.each(['user', 'guest'])('shows the hosted contact centre only for members (%s
     </MemoryRouter>
   );
   expect(await screen.findByText('Account policies')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Terms of Use' })).toHaveAttribute('href', '/terms');
+  expect(screen.getByRole('link', { name: 'Privacy Notice' })).toHaveAttribute('target', '_blank');
+  expect(screen.getByRole('link', { name: 'Privacy requests' })).toHaveAttribute(
+    'href',
+    '/privacy#privacy-requests'
+  );
+  expect(screen.getByRole('button', { name: 'Cookie choices' })).toBeVisible();
   const link = screen.queryByRole('link', { name: /manage contact preferences/i });
   if (role === 'guest') {
     expect(link).toBeNull();

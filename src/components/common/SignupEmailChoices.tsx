@@ -1,5 +1,5 @@
 import { type Dispatch, useEffect, useState } from 'react';
-import { ACCEPTTHIS_POLICY_BASE } from '../constants/acceptThis';
+import { policyPath } from '../../utils/policyLinks';
 import {
   loadPreferences,
   type PreferenceForm,
@@ -76,15 +76,24 @@ export default function SignupEmailChoices({ disabled, selection, onChange }: Pr
         className="text-sm leading-5 text-neutral-600 dark:text-neutral-300"
       >
         If you select an option, we’ll share your account email with AcceptThis to record your
-        choices. You may need to confirm by email. You can unsubscribe at any time.
-        {days > 0 && ` Your choices expire after ${days} days.`}{' '}
+        choices. You may need to confirm by email. You can{' '}
         <a
-          href={`${ACCEPTTHIS_POLICY_BASE}/privacy?area=*&lang=en&v=${privacy}`}
+          href="/privacy#privacy-requests"
           target="_blank"
           rel="noopener noreferrer"
           className="font-semibold underline"
         >
-          Privacy notice (version {privacy})
+          withdraw your choices
+        </a>{' '}
+        at any time.
+        {days > 0 && ` Your choices expire after ${days} days.`}{' '}
+        <a
+          href={policyPath('privacy', privacy)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-semibold underline"
+        >
+          Privacy Notice (version {privacy})
         </a>
       </p>
     </fieldset>

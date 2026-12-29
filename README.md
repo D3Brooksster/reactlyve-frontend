@@ -156,21 +156,14 @@ parser can receive security updates independently of Jest.
 
 ### Authentication
 
-Reactlyve uses Google OAuth for authentication. The authentication flow is handled by the backend at `/api/auth/google`, which redirects back to the frontend at `/auth/success` after successful authentication.
+Reactlyve uses Google OAuth through `/api/auth/google`. On `/login`, both
+**Sign in with Google** and **Create account** explain the 18+ requirement and link
+to the Privacy Notice before Google opens. The combined path identifies the user
+first. New users go to `/signup`. Returning users go to `/auth/success`, which
+restores a recognised destination from session storage when available.
 
-```typescript
-// Example of initiating Google OAuth with basic host validation
-const handleLogin = () => {
-  const url = `${import.meta.env.VITE_API_URL}/auth/google`;
-  const allowed = ['localhost', 'api.reactlyve.com'];
-  if (allowed.includes(new URL(url).hostname)) {
-    window.location.href = url;
-  }
-};
-```
-
-After authentication the backend sets an **HTTP-only** `token` cookie with the
-`Secure` flag and `SameSite=Strict`. The cookie is automatically sent with
+After authentication and any required signup, the backend sets an **HTTP-only**
+`token` cookie with `SameSite=Lax` and the `Secure` flag in production. The cookie is sent with
 `fetch`/`axios` requests when `withCredentials` or `credentials: 'include'` is
 enabled and is not accessible to client JavaScript. Use the `/auth/logout`
 endpoint to clear this session cookie when signing out.
@@ -294,7 +287,9 @@ Keep sign-in, reaction sessions and camera consent independent of optional cooki
 `ThemeProvider` uses the five-minute theme cookie only after AcceptThis reports a
 saved, unexpired Functional choice. The cookie cannot outlast that choice.
 Without it the toggle works in memory. To test withdrawal,
-open **Cookie settings** in the footer and turn off Functional.
+open **Cookie choices** in the footer, profile or policy navigation and turn off
+Functional. The AcceptThis manager handles rejection and withdrawal directly.
+If it cannot open, Reactlyve leaves choices untouched and offers browser guidance.
 
 The managed site covers `reactlyve.com` and `www.reactlyve.com`. Its Analytics
 switch allows AcceptThis to check the cookie inventory. When discovery is due,
@@ -348,8 +343,11 @@ Edit the six English global policies in the [AcceptThis policy library](https://
 Publish Markdown there to update the hosted copies and the Reactlyve pages.
 There are no policy bodies in the app bundle. The public API reads the published
 article, version and date and caches the response for up to one minute. The
-frontend sanitises the article, links to the original and can display a labelled
-in-memory copy for up to five minutes during a temporary outage. A 404 clears it.
+frontend sanitises the article and can display a labelled in-memory copy for up
+to five minutes during a temporary outage. A 404 clears it. Exact edition links
+such as `/terms?v=3` use a separate cache entry. Unavailable editions offer retry,
+the matching AcceptThis source and support. A successful read stays on Reactlyve.
+The external cookie manager controls its own policy links.
 
 | Page | AcceptThis kind | Email matching |
 | --- | --- | --- |
@@ -376,21 +374,40 @@ upgrade or one-off credit requires a current receipt. If a receipt is missing,
 send the customer the relevant request link and retry once they confirm.
 Downgrades and billing questions do not require new confirmations.
 
-The separate `/signup` page is for new Google users when the backend requires
-agreements. The backend supplies the exact published versions, checks the
-submitted choices and records them with AcceptThis before it issues a session.
-Existing users sign in as usual. For protected features the backend checks
-which published versions they have accepted and asks only for missing or
-updated agreements. Changing email matching also prompts review. When required,
+**Create account** on the login page loads a challenge and the published versions
+from `GET /api/auth/signup/prepare`. Both agreement boxes start empty. A POST
+checks the selections and issues a short-lived launch ID. Only this ID goes on
+the Google launch URL. A signed HTTP-only cookie binds the choices first to this
+launch, then to OAuth state and finally to the pending signup. An ordinary sign-in
+never inherits a previous attempt's choices.
+
+For a new user `GET /api/auth/signup` returns outstanding versions and, when
+applicable, a summary of choices already made. The user can cancel, choose
+optional emails, or finish with **Create account**. Only the outstanding
+agreements are submitted. The server checks the challenge and current versions
+again and keeps each successful AcceptThis receipt before issuing a session.
+For protected features the backend checks existing receipts and asks only for
+missing or updated agreements. Changing email matching also prompts review. When required,
 the backend supplies the account email to AcceptThis after the user explicitly
 agrees. Profile access and sign-out remain available. Recording
 and optional cookies remain separate.
 
-Deploy this frontend before enabling the backend setting. Publish **Terms of use**
-and **Acceptable use policy** in AcceptThis for reactlyve.com, verify the public
-links, then set `ACCEPTTHIS_SIGNUP_POLICIES=terms,acceptable` on the backend.
-Use `terms` for Terms of use alone. Leave it unset while preparing drafts.
-When enabled, unavailable policies or missing receipts prevent new signups.
+At release, verify `ACCEPTTHIS_SIGNUP_POLICIES=terms,acceptable` on the backend
+and check that both global English documents are published for Reactlyve.
+Missing or incomplete production configuration, unavailable documents or missing
+receipts prevent new accounts. Only explicit development and test environments
+support a single Terms document or disabling the gate.
+
+Before release, review the Cookie Policy and Privacy Notice in AcceptThis.
+The published instructions refer to **Cookie settings**. The app uses
+**Cookie choices** and **Privacy requests**. The new **Create account** flow
+uses two additional short-lived HTTP-only cookies under `/api/auth`.
+`signup_challenge` matches the form to the browser for up to ten minutes.
+`signup_approval` carries signed policy choices for up to ten minutes per
+stage. Neither signs the user in. Check the descriptions of the Google
+handoff and agreement timing, and review the SDK's own policy links in the
+hosted cookie manager and preference centre. These are controlled by
+AcceptThis. The reader only displays the published article.
 
 ## Key Custom Hooks
 

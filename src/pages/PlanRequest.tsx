@@ -7,6 +7,7 @@ import { AUTH_ROUTES } from '../components/constants/apiRoutes';
 import { BILLING_EMAIL } from '../components/constants/contact';
 import MainLayout from '../layouts/MainLayout';
 import { plans } from '../marketing/plans';
+import { policyPath } from '../utils/policyLinks';
 
 type Subscription = { kind: 'subscription'; version: number; emailRequired?: true };
 type Review =
@@ -78,8 +79,9 @@ export default function PlanRequest() {
             · {plan.messages} · {plan.reactions}
           </p>
           <p className="mt-4 leading-relaxed">
-            Prices are indicative. We’ll confirm the price and details by email. Accepting the terms
-            doesn’t place an order or authorise a payment.
+            Prices are indicative. Confirming the terms or opening an email draft places no order
+            and makes no charge. We’ll send a written offer for you to agree separately before
+            activation.
           </p>
           <div className="mt-6 border-t border-neutral-200 pt-6 dark:border-neutral-700">
             <SubscriptionReview key={plan.id} plan={plan} />
@@ -186,7 +188,18 @@ function SubscriptionReview({ plan }: { plan: (typeof plans)[number] }) {
             size={20}
             aria-hidden="true"
           />
-          Subscription Terms accepted · Version {review.version}
+          <span>
+            Subscription Terms accepted ·{' '}
+            <a
+              href={policyPath('subscription', review.version)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline"
+              aria-label={`Read Subscription Terms, version ${review.version} (opens in a new tab)`}
+            >
+              Version {review.version}
+            </a>
+          </span>
         </p>
         <p className="mt-3 text-sm leading-6 text-neutral-600 dark:text-neutral-300">
           Send your request to {BILLING_EMAIL} from your account email. The button opens a draft for
@@ -214,7 +227,12 @@ function SubscriptionReview({ plan }: { plan: (typeof plans)[number] }) {
       </fieldset>
       <p className="my-5 text-sm leading-6 text-neutral-600 dark:text-neutral-300">
         AcceptThis records your agreement and we keep the receipt with your account. Read our{' '}
-        <Link to="/privacy" target="_blank" className="font-semibold underline">
+        <Link
+          to="/privacy"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-semibold underline"
+        >
           Privacy Notice
         </Link>
         .

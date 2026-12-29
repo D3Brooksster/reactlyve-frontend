@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { localPolicyLink } from '../../utils/policyLinks';
 
 export default function PolicyConfirmations() {
   const slot = useRef<HTMLDivElement>(null);
@@ -11,18 +12,31 @@ export default function PolicyConfirmations() {
 
     // AcceptThis adds controls only for published versions. Move those nodes
     // intact so the embed keeps its event handlers and receipt status.
+    const updateLinks = () => {
+      for (const link of target.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+        const href = localPolicyLink(link.href);
+        if (!href) continue;
+        link.href = href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+      }
+    };
     const showPublished = () => {
       const controls = Array.from(source.children).filter(node =>
         node.querySelector('input[type="checkbox"]')
       );
       target.append(...controls);
+      updateLinks();
       setAvailable(controls.length > 0);
     };
 
     if (window.AcceptThis) showPublished();
     else window.addEventListener('acceptthis:ready', showPublished, { once: true });
+    // A language change can cause the SDK to replace the linked edition.
+    window.addEventListener('acceptthis:change', updateLinks);
     return () => {
       window.removeEventListener('acceptthis:ready', showPublished);
+      window.removeEventListener('acceptthis:change', updateLinks);
       source.append(...Array.from(target.children));
     };
   }, []);

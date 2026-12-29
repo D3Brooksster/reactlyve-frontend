@@ -1,12 +1,18 @@
 import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { ExternalLink } from 'lucide-react';
 import Button from '../components/common/Button';
-import {
-  ACCEPTTHIS_POLICY_BASE,
-  ACCEPTTHIS_PREFERENCES_URL,
-} from '../components/constants/acceptThis';
+import PolicyNavigation from '../components/common/PolicyNavigation';
+import { ACCEPTTHIS_PREFERENCES_URL } from '../components/constants/acceptThis';
 import MainLayout from '../layouts/MainLayout';
-import { loadPolicy, policyTitles, type PolicyKind, type PolicyResult } from '../utils/policies';
+import {
+  loadPolicy,
+  policySource,
+  policyTitles,
+  policyVersion,
+  type PolicyKind,
+  type PolicyResult,
+} from '../utils/policies';
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
@@ -16,22 +22,34 @@ const dateFormat = new Intl.DateTimeFormat('en-GB', {
 });
 
 export default function Policy({ kind }: { kind: PolicyKind }) {
+  const { search } = useLocation();
+  const version = policyVersion(search);
   return (
     <MainLayout>
-      <PolicyArticle key={kind} kind={kind} />
+      <div className="mx-auto max-w-3xl px-5 pt-6 sm:px-8 sm:pt-10">
+        <PolicyNavigation placement="reader" />
+      </div>
+      <PolicyArticle key={`${kind}:${version}`} kind={kind} version={version} />
     </MainLayout>
   );
 }
 
-function PolicyArticle({ kind }: { kind: PolicyKind }) {
+function PolicyArticle({
+  kind,
+  version,
+}: {
+  kind: PolicyKind;
+  version: number | null | undefined;
+}) {
   const [result, setResult] = useState<PolicyResult>();
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (version === null) return;
     const controller = new AbortController();
     let active = true;
     const timer = window.setTimeout(() => controller.abort(), 10000);
-    void loadPolicy(kind, controller.signal).then(next => {
+    void loadPolicy(kind, controller.signal, version).then(next => {
       window.clearTimeout(timer);
       if (active) setResult(next);
     });
@@ -40,7 +58,7 @@ function PolicyArticle({ kind }: { kind: PolicyKind }) {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [kind, attempt]);
+  }, [kind, version, attempt]);
 
   const publication = result?.publication;
   return (
@@ -49,27 +67,14 @@ function PolicyArticle({ kind }: { kind: PolicyKind }) {
         <h1 id="policy-title" className="tracking-tight text-balance">
           {policyTitles[kind]}
         </h1>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
-          {publication && (
-            <>
-              <span className="font-bold">Version {publication.version}</span>
-              {publication.publishedAt && (
-                <time dateTime={publication.publishedAt}>
-                  Published {dateFormat.format(new Date(publication.publishedAt))}
-                </time>
-              )}
-            </>
-          )}
-          <a
-            href={`${ACCEPTTHIS_POLICY_BASE}/${kind}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 font-semibold"
-          >
-            View on AcceptThis <ExternalLink className="size-4" aria-hidden="true" />
-            <span className="sr-only"> (opens in a new tab)</span>
-          </a>
-        </div>
+        {publication && (
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+            <span className="font-bold">Version {publication.version}</span>
+            <time dateTime={publication.publishedAt}>
+              Published {dateFormat.format(new Date(publication.publishedAt))}
+            </time>
+          </div>
+        )}
         {kind === 'privacy' && (
           <aside
             id="privacy-requests"
@@ -79,8 +84,9 @@ function PolicyArticle({ kind }: { kind: PolicyKind }) {
           >
             <h2 id="privacy-requests-title">Privacy requests</h2>
             <p>
-              Ask to see, correct or delete your data, or withdraw contact permissions. If you use
-              AcceptThis, you’ll verify your email address with a one-time link.
+              Ask to see, correct or delete your data, or withdraw contact permissions. You can do
+              this without signing in to Reactlyve. In the preference centre, you’ll verify your
+              email address with a one-time link.
             </p>
             <a
               href={ACCEPTTHIS_PREFERENCES_URL}
@@ -97,26 +103,52 @@ function PolicyArticle({ kind }: { kind: PolicyKind }) {
         )}
       </header>
 
-      {!result && <p role="status">Loading the latest version…</p>}
-      {result && result.status !== 'current' && (
-        <div className="card mb-6">
-          <p role="alert">
-            {result.status === 'cached'
-              ? 'We couldn’t check for updates. This is a recent copy and may be out of date.'
-              : result.status === 'missing'
-                ? 'This policy is currently unpublished.'
-                : 'We couldn’t load this policy. Try again or open it on AcceptThis.'}
-          </p>
-          <Button
-            size="sm"
-            onClick={() => {
-              setResult(undefined);
-              setAttempt(n => n + 1);
-            }}
-          >
-            Try again
-          </Button>
-        </div>
+      {version === null ? (
+        <p role="alert">
+          This policy link is invalid. Check the link or email{' '}
+          <a href="mailto:support@reactlyve.com">support@reactlyve.com</a> for the requested
+          version.
+        </p>
+      ) : !result ? (
+        <p role="status">
+          {version ? `Loading version ${version}…` : 'Loading the latest version…'}
+        </p>
+      ) : (
+        result.status !== 'current' && (
+          <div className="card mb-6">
+            <p role="alert">
+              {result.status === 'cached'
+                ? 'We couldn’t check for updates. This is a recent copy and may be out of date.'
+                : version
+                  ? `We couldn’t load version ${version}. If you’re reviewing an agreement, return to the form and check the requested version before agreeing.`
+                  : result.status === 'missing'
+                    ? 'This policy is currently unpublished.'
+                    : 'We couldn’t load this policy.'}
+            </p>
+            <div className="flex flex-wrap items-center gap-4 text-sm">
+              <Button
+                size="sm"
+                onClick={() => {
+                  setResult(undefined);
+                  setAttempt(n => n + 1);
+                }}
+              >
+                Try again
+              </Button>
+              <a
+                href={policySource(kind, version)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-semibold"
+              >
+                View {version ? `version ${version}` : 'the latest version'} on AcceptThis
+                <ExternalLink className="size-4 shrink-0" aria-hidden="true" />
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+              <a href="mailto:support@reactlyve.com">Email support</a>
+            </div>
+          </div>
+        )
       )}
       {publication && (
         <div

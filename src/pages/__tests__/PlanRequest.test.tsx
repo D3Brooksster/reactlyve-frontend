@@ -69,7 +69,14 @@ it('records explicit confirmation of the displayed terms before offering an emai
   expect(box).toHaveAccessibleDescription(/account email address to AcceptThis/);
   expect(screen.getByRole('link', { name: /read subscription terms/i })).toHaveAttribute(
     'href',
-    'https://api.acceptthis.co.uk/p/3b7e89a8-3c94-4bbd-a228-fb6d2475bdfb/subscription?area=*&lang=en&source=3&v=3'
+    '/subscription-terms?v=3'
+  );
+  const terms = screen.getByRole('link', { name: /read subscription terms/i });
+  expect(terms).toHaveAttribute('target', '_blank');
+  fireEvent.click(terms);
+  expect(box).not.toBeChecked();
+  expect(screen.getByText(/opening an email draft places no order/i)).toHaveTextContent(
+    /written offer/i
   );
   expect(screen.getByRole('button', { name: 'Accept and continue' })).toBeDisabled();
   expect(screen.queryByRole('link', { name: 'Open email draft' })).not.toBeInTheDocument();
@@ -84,6 +91,10 @@ it('records explicit confirmation of the displayed terms before offering an emai
     })
   );
   expect(screen.getByRole('status')).toHaveTextContent('Version 3');
+  expect(screen.getByRole('link', { name: /read subscription terms/i })).toHaveAttribute(
+    'href',
+    '/subscription-terms?v=3'
+  );
   const draft = new URL(
     screen.getByRole('link', { name: 'Open email draft' }).getAttribute('href')!
   );

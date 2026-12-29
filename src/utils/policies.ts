@@ -1,33 +1,31 @@
 import DOMPurify from 'dompurify';
 import { API_BASE_URL } from '../components/constants/apiRoutes';
+import { localPolicyLink, policyTitles, type PolicyKind } from './policyLinks';
 
-export const policyTitles = {
-  terms: 'Terms of Use',
-  privacy: 'Privacy Notice',
-  cookies: 'Cookie Policy',
-  acceptable: 'Acceptable Use Policy',
-  ai: 'AI Use Notice',
-  subscription: 'Subscription Terms',
-};
+export * from './policyLinks';
 
-export type PolicyKind = keyof typeof policyTitles;
-type Publication = { kind: PolicyKind; version: number; html: string; publishedAt?: string };
+type Publication = { kind: PolicyKind; version: number; html: string; publishedAt: string };
 export type PolicyResult =
   | { status: 'current' | 'cached'; publication: Publication }
   | { status: 'missing' | 'error'; publication?: never };
 
-const recent = new Map<PolicyKind, { publication: Publication; expires: number }>();
+const recent = new Map<string, { publication: Publication; expires: number }>();
 const fallbackLifetime = 5 * 60 * 1000;
 
-function readPublication(kind: PolicyKind, data: Partial<Publication> | null): Publication | null {
+function readPublication(
+  kind: PolicyKind,
+  data: Partial<Publication> | null,
+  version?: number
+): Publication | null {
   if (
     data?.kind !== kind ||
     typeof data.version !== 'number' ||
     !Number.isSafeInteger(data.version) ||
     data.version < 1 ||
+    (version !== undefined && data.version !== version) ||
     typeof data.html !== 'string' ||
-    (data.publishedAt !== undefined &&
-      (typeof data.publishedAt !== 'string' || !Number.isFinite(Date.parse(data.publishedAt))))
+    typeof data.publishedAt !== 'string' ||
+    !Number.isFinite(Date.parse(data.publishedAt))
   ) {
     return null;
   }
@@ -51,6 +49,12 @@ function readPublication(kind: PolicyKind, data: Partial<Publication> | null): P
     try {
       const url = new URL(link.getAttribute('href')!);
       if (['http:', 'https:', 'mailto:'].includes(url.protocol) && !url.username && !url.password) {
+        const local = localPolicyLink(url.href);
+        if (local) {
+          link.setAttribute('href', local);
+          link.setAttribute('target', '_blank');
+          link.setAttribute('rel', 'noopener noreferrer');
+        }
         continue;
       }
     } catch {
@@ -61,36 +65,50 @@ function readPublication(kind: PolicyKind, data: Partial<Publication> | null): P
   return { kind, version: data.version, publishedAt: data.publishedAt, html: body.innerHTML };
 }
 
-export async function loadPolicy(kind: PolicyKind, signal: AbortSignal): Promise<PolicyResult> {
+export async function loadPolicy(
+  kind: PolicyKind,
+  signal: AbortSignal,
+  version?: number
+): Promise<PolicyResult> {
+  if (
+    !Object.prototype.hasOwnProperty.call(policyTitles, kind) ||
+    (version !== undefined && (!Number.isSafeInteger(version) || version < 1))
+  ) {
+    return { status: 'error' };
+  }
+  const key = kind + (version === undefined ? '' : `?v=${version}`);
   // Always check the publisher first. A withdrawn or invalid publication must
   // not reappear from this tab's short-lived outage fallback.
   try {
-    const response = await fetch(`${API_BASE_URL}/policies/${kind}`, {
+    const response = await fetch(`${API_BASE_URL}/policies/${key}`, {
       credentials: 'omit',
       cache: 'no-store',
       signal,
     });
     if (response.ok) {
-      const publication = readPublication(kind, await response.json());
+      const publication = readPublication(kind, await response.json(), version);
       if (signal.aborted) return { status: 'error' };
       if (publication) {
-        recent.set(kind, { publication, expires: Date.now() + fallbackLifetime });
+        for (const [name, copy] of recent) {
+          if (copy.expires <= Date.now()) recent.delete(name);
+        }
+        recent.set(key, { publication, expires: Date.now() + fallbackLifetime });
         return { status: 'current', publication };
       }
     }
     if (response.status < 500) {
-      recent.delete(kind);
+      recent.delete(key);
       return { status: response.status === 404 ? 'missing' : 'error' };
     }
   } catch (error) {
     if (error instanceof SyntaxError) {
-      recent.delete(kind);
+      recent.delete(key);
       return { status: 'error' };
     }
     // The network may have failed or the request may have timed out.
   }
-  const copy = recent.get(kind);
+  const copy = recent.get(key);
   if (copy && Date.now() < copy.expires) return { status: 'cached', publication: copy.publication };
-  recent.delete(kind);
+  recent.delete(key);
   return { status: 'error' };
 }
