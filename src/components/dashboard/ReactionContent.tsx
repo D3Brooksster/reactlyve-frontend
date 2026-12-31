@@ -1,4 +1,5 @@
 import { Download } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { reactionsApi } from '../../services/api';
 import type { Reaction } from '../../types/reaction';
 import { formatDateTime } from '../../utils/formatters';
@@ -6,6 +7,52 @@ import { getTransformedCloudinaryUrl } from '../../utils/mediaHelpers';
 import MediaReview from './MediaReview';
 import { DeliveryStatus, reactionStatus } from './DeliveryStatus';
 import VideoPlayer from './VideoPlayer';
+
+// Mount each player once, including for keyboard users who reach it before scrolling.
+function DeferredMedia({ label, children }: {
+  label: 'reaction video' | 'video reply' | 'audio reply';
+  children: ReactNode;
+}) {
+  const container = useRef<HTMLDivElement>(null);
+  const restoreFocus = useRef(false);
+  const [mounted, setMounted] = useState(() => typeof IntersectionObserver === 'undefined');
+
+  useEffect(() => {
+    const node = container.current;
+    if (!node) return;
+    if (mounted) {
+      if (restoreFocus.current) node.querySelector<HTMLElement>('button, audio')?.focus();
+      return;
+    }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        restoreFocus.current = node.contains(document.activeElement);
+        setMounted(true);
+      }
+    }, { rootMargin: '400px 0px' });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [mounted]);
+
+  return (
+    <div ref={container}>
+      {mounted ? children : (
+        <button
+          type="button"
+          className={label === 'audio reply'
+            ? 'h-[54px] w-full rounded-lg bg-neutral-100 dark:bg-neutral-800'
+            : 'aspect-video w-full rounded-lg bg-black text-white'}
+          onClick={() => {
+            restoreFocus.current = true;
+            setMounted(true);
+          }}
+        >
+          Load {label}
+        </button>
+      )}
+    </div>
+  );
+}
 
 export function DownloadLink({ url, label }: { url: string; label: string }) {
   return (
@@ -37,12 +84,15 @@ export default function ReactionContent({ reaction }: { reaction: Reaction }) {
         />
       ) : status === 'ready' && reaction.videoUrl ? (
         <>
-          <VideoPlayer
-            src={getTransformedCloudinaryUrl(reaction.videoUrl, 0)}
-            poster={reaction.thumbnailUrl}
-            className="aspect-video w-full"
-            initialDurationSeconds={reaction.duration}
-          />
+          <DeferredMedia label="reaction video">
+            <VideoPlayer
+              src={getTransformedCloudinaryUrl(reaction.videoUrl, 0)}
+              poster={reaction.thumbnailUrl}
+              className="aspect-video w-full"
+              initialDurationSeconds={reaction.duration}
+              preload="none"
+            />
+          </DeferredMedia>
           {reaction.downloadUrl && <DownloadLink url={reaction.downloadUrl} label="reaction" />}
         </>
       ) : status === 'opened' ? (
@@ -64,20 +114,26 @@ export default function ReactionContent({ reaction }: { reaction: Reaction }) {
                   {formatDateTime(reply.createdAt)}
                 </time>
                 {reply.mediaUrl && reply.mediaType?.startsWith('video') && (
-                  <VideoPlayer
-                    src={getTransformedCloudinaryUrl(reply.mediaUrl, 0)}
-                    poster={reply.thumbnailUrl || undefined}
-                    className="aspect-video w-full"
-                    initialDurationSeconds={reply.duration}
-                  />
+                  <DeferredMedia label="video reply">
+                    <VideoPlayer
+                      src={getTransformedCloudinaryUrl(reply.mediaUrl, 0)}
+                      poster={reply.thumbnailUrl || undefined}
+                      className="aspect-video w-full"
+                      initialDurationSeconds={reply.duration}
+                      preload="none"
+                    />
+                  </DeferredMedia>
                 )}
                 {reply.mediaUrl && reply.mediaType?.startsWith('audio') && (
-                  <audio
-                    controls
-                    src={reply.mediaUrl}
-                    className="w-full"
-                    aria-label="Audio reply"
-                  />
+                  <DeferredMedia label="audio reply">
+                    <audio
+                      controls
+                      preload="none"
+                      src={reply.mediaUrl}
+                      className="w-full"
+                      aria-label="Audio reply"
+                    />
+                  </DeferredMedia>
                 )}
                 {reply.downloadUrl && <DownloadLink url={reply.downloadUrl} label="reply" />}
                 {reply.text && <p className="break-words whitespace-pre-wrap">{reply.text}</p>}

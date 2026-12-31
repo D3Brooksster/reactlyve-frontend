@@ -9,7 +9,7 @@ import { plans } from '../marketing/plans';
 export default function Pricing() {
   const { user, refreshProfile } = useAuth();
   useEffect(() => {
-    if (user?.id) void refreshProfile();
+    if (user?.id) void refreshProfile({ ifStale: true });
   }, [user?.id, refreshProfile]);
   return (
     <MainLayout>

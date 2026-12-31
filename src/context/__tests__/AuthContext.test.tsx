@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from '../AuthContext';
 import { authApi, profileApi } from '../../services/api';
@@ -23,6 +24,49 @@ function Home() {
   const { user } = useAuth();
   return <p>{user ? 'Still signed in' : 'Signed out'}</p>;
 }
+
+it('shares initial and in-flight reads but always rechecks after writes and policy changes', async () => {
+  const get = profileApi.getProfileMe as jest.Mock;
+  const account = { id: 'member', name: 'Sam' };
+  let finish!: () => void;
+  get.mockResolvedValueOnce({ data: account })
+    .mockReturnValueOnce(new Promise(resolve => { finish = () => resolve({ data: account }); }))
+    .mockResolvedValueOnce({ data: { ...account, name: 'Updated' } })
+    .mockResolvedValueOnce({ data: { ...account, name: 'Reviewed' } });
+  let refresh!: ReturnType<typeof useAuth>['refreshProfile'];
+  function Profile() {
+    const { user, refreshProfile } = useAuth();
+    refresh = refreshProfile;
+    return <p>{user?.name}</p>;
+  }
+  render(<StrictMode><AuthProvider><Profile /></AuthProvider></StrictMode>);
+  await screen.findByText('Sam');
+  const onMount = { ifStale: true };
+  expect(await refresh(onMount)).toBe(true);
+  expect(get).toHaveBeenCalledTimes(1);
+
+  const now = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 6_000);
+  try {
+    const pending = refresh(onMount);
+    const otherPage = refresh(onMount);
+    expect(get).toHaveBeenCalledTimes(2);
+    await act(async () => { await refresh(); });
+    expect(get).toHaveBeenCalledTimes(3);
+    finish();
+    expect(await pending).toBe(false);
+    expect(await otherPage).toBe(false);
+    expect(screen.getByText('Updated')).toBeVisible();
+
+    await act(async () => {
+      window.dispatchEvent(new Event('reactlyve:policy-review'));
+      await refresh(onMount);
+    });
+    expect(get).toHaveBeenCalledTimes(4);
+    expect(screen.getByText('Reviewed')).toBeVisible();
+  } finally {
+    now.mockRestore();
+  }
+});
 
 it('preserves the active page on failed sign-out and redirects only after a successful retry', async () => {
   (profileApi.getProfileMe as jest.Mock).mockResolvedValue({ data: { id: 'member', name: 'Sam' } });

@@ -1,4 +1,4 @@
-import { FFmpeg, type FileData } from '@ffmpeg/ffmpeg';
+import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { fetchFile } from '@ffmpeg/util';
 import { ffmpegCore, mediaBytes } from '../../utils/ffmpegCore';
 import { useState, useEffect, useRef } from 'react';
@@ -21,6 +21,8 @@ interface WebcamRecorderProps {
 }
 
 const COMPRESSION_THRESHOLD_BYTES = 10 * 1024 * 1024;
+// Bound the whole optional step, including the first download of the WASM core.
+const COMPRESSION_TIMEOUT_MS = 10_000;
 
 const WebcamRecorder = ({
   onRecordingComplete,
@@ -32,13 +34,11 @@ const WebcamRecorder = ({
   onRecordingStatusChange,
   onReadyChange,
 }: WebcamRecorderProps) => {
-  const [ffmpeg] = useState(() => new FFmpeg());
   const containerRef = useRef<HTMLDivElement>(null);
   const [isCompressing, setIsCompressing] = useState(false);
   const [compressionProgress, setCompressionProgress] = useState(0);
   const [countdown, setCountdown] = useState(countdownDuration);
   const [webcamInitialized, setWebcamInitialized] = useState(false);
-  const [recordingCompleted, setRecordingCompleted] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const supported = supportsMediaRecording();
@@ -58,6 +58,7 @@ const WebcamRecorder = ({
     duration: recorderDuration,
   } = useMediaRecorder({ stream, maxDuration });
   const isRecording = recordingStatus === 'recording';
+  const recordingCompleted = recordingStatus === 'stopped' && !!recordedBlob;
   const showCountdown = webcamInitialized && triggerCountdownSignal && countdown > 0;
 
   // Mount only after the recipient asks for a preview. Defer
@@ -114,72 +115,71 @@ const WebcamRecorder = ({
   }, [recordingError, stream, stopWebcam]);
 
   useEffect(() => {
-    if (!webcamInitialized) return;
+    if (!recordingCompleted || !recordedBlob) return;
+    stopWebcam();
+    if (recordedBlob.size <= COMPRESSION_THRESHOLD_BYTES) {
+      onRecordingComplete(recordedBlob);
+      return;
+    }
+
+    setIsCompressing(true);
+    const ffmpeg = new FFmpeg();
     let active = true;
-    void ffmpeg.load(ffmpegCore).catch(error => {
-      // Compression is optional. The original video can still be sent.
-      if (active) console.warn('Video compression is unavailable', error);
-    });
-    return () => {
+    const cleanup = () => {
+      if (!active) return;
       active = false;
+      window.clearTimeout(timer);
       ffmpeg.terminate();
     };
-  }, [ffmpeg, webcamInitialized]);
+    const finish = (blob: Blob) => {
+      if (!active) return;
+      cleanup();
+      setIsCompressing(false);
+      onRecordingComplete(blob);
+    };
+    const timer = window.setTimeout(() => finish(recordedBlob), COMPRESSION_TIMEOUT_MS);
+    const compress = async () => {
+      await ffmpeg.load(ffmpegCore);
+      if (!active) return recordedBlob;
+      ffmpeg.on('progress', ({ progress }) => {
+        if (active) setCompressionProgress(Math.max(0, Math.min(1, progress)));
+      });
+      const inputFileName = 'input.webm';
+      const outputFileName = 'output_compressed.mp4';
+      const bytes = await fetchFile(recordedBlob);
+      if (!active) return recordedBlob;
+      await ffmpeg.writeFile(inputFileName, bytes);
+      const connection = (navigator as Navigator & { connection?: { downlink?: number } }).connection;
+      const crfValue = connection?.downlink && connection.downlink < 1 ? '30' : '25';
 
-  useEffect(() => {
-    if (recordingStatus !== 'stopped' || !recordedBlob || recordingCompleted) return;
-    setRecordingCompleted(true);
-    stopWebcam();
-
-    const process = async (blob: Blob) => {
-      if (blob.size <= COMPRESSION_THRESHOLD_BYTES || !ffmpeg.loaded) return blob;
-
-      setIsCompressing(true);
-      try {
-        ffmpeg.on('progress', ({ progress }) =>
-          setCompressionProgress(Math.max(0, Math.min(1, progress)))
-        );
-        const inputFileName = 'input.webm';
-        const outputFileName = 'output_compressed.mp4';
-        await ffmpeg.writeFile(inputFileName, await fetchFile(blob));
-        const connection = (navigator as Navigator & { connection?: { downlink?: number } })
-          .connection;
-        const crfValue = connection?.downlink && connection.downlink < 1 ? '30' : '25';
-
-        const ffmpegCommand = [
-          '-i',
-          inputFileName,
-          '-vf',
-          "scale='if(gt(iw,ih),1280,-2)':'if(gt(iw,ih),-2,1280)'",
-          '-c:v',
-          'libx264',
-          '-crf',
-          crfValue,
-          '-preset',
-          'ultrafast',
-          '-movflags',
-          '+faststart',
-          '-loglevel',
-          'error',
-          outputFileName,
-        ];
-        await ffmpeg.exec(ffmpegCommand);
-        const data: FileData = await ffmpeg.readFile(outputFileName);
-        await ffmpeg.deleteFile(inputFileName);
-        await ffmpeg.deleteFile(outputFileName);
-        if (data instanceof Uint8Array && data.length > 0) {
-          return new Blob([mediaBytes(data)], { type: 'video/mp4' });
-        }
-      } catch (error) {
-        console.warn('Compression failed. Using the original recording.', error);
-      } finally {
-        setIsCompressing(false);
+      const status = await ffmpeg.exec([
+        '-i',
+        inputFileName,
+        '-vf',
+        "scale='if(gt(iw,ih),1280,-2)':'if(gt(iw,ih),-2,1280)'",
+        '-c:v',
+        'libx264',
+        '-crf',
+        crfValue,
+        '-preset',
+        'ultrafast',
+        '-movflags',
+        '+faststart',
+        '-loglevel',
+        'error',
+        outputFileName,
+      ]);
+      if (status !== 0 || !active) return recordedBlob;
+      const data = await ffmpeg.readFile(outputFileName);
+      if (!(data instanceof Uint8Array) || !data.length || data.length >= recordedBlob.size) {
+        return recordedBlob;
       }
-      return blob;
+      return new Blob([mediaBytes(data)], { type: 'video/mp4' });
     };
 
-    void process(recordedBlob).then(onRecordingComplete);
-  }, [ffmpeg, recordingStatus, recordedBlob, recordingCompleted, onRecordingComplete, stopWebcam]);
+    void compress().then(finish, () => finish(recordedBlob));
+    return cleanup;
+  }, [recordedBlob, recordingCompleted, onRecordingComplete, stopWebcam]);
 
   if (!supported || recordingError) {
     return (

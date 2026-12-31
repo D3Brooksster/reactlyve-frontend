@@ -30,6 +30,7 @@ it('checks for admin changes and links the active monthly plan to usage', () => 
     </MemoryRouter>
   );
   expect(mockRefreshProfile).toHaveBeenCalledTimes(1);
+  expect(mockRefreshProfile).toHaveBeenCalledWith({ ifStale: true });
   expect(screen.getByText('Your plan').closest('article')).toHaveTextContent('Plus');
   expect(screen.getByRole('link', { name: 'View usage' })).toHaveAttribute('href', '/profile');
 });

@@ -9,23 +9,34 @@ import ReactionContent from '../components/dashboard/ReactionContent';
 import type { Reaction } from '../types/reaction';
 import { normalizeReaction, normalizeMessage } from '../utils/normalizeKeys';
 import { formatDateTime } from '../utils/formatters';
+import { resourceUnavailable } from '../utils/resourceUnavailable';
 
 export default function ReactionPage() {
   const { reactionId } = useParams<{ reactionId: string }>();
+  return <ReactionDetails key={reactionId} reactionId={reactionId} />;
+}
+
+function ReactionDetails({ reactionId }: { reactionId?: string }) {
   const [reaction, setReaction] = useState<Reaction | null>(null);
   const [loading, setLoading] = useState(true);
   const [refresh, setRefresh] = useState(0);
   const [repliesUnavailable, setRepliesUnavailable] = useState(false);
+  const [refreshFailed, setRefreshFailed] = useState(false);
 
   useEffect(() => {
     let active = true;
     async function load() {
       setLoading(true);
+      setRefreshFailed(false);
       setRepliesUnavailable(false);
       try {
         if (!reactionId) return;
         const { data } = await reactionsApi.getById(reactionId);
-        if (!active || !data) return;
+        if (!active) return;
+        if (!data) {
+          setReaction(null);
+          return;
+        }
         const normalized = normalizeReaction(data);
         const messageId = normalized.messageId || normalized.messageid;
         // Older reaction responses omit moderation details or replies.
@@ -47,13 +58,14 @@ export default function ReactionPage() {
           }
         }
         if (active) setReaction({ ...normalized, messageId });
-      } catch {
-        if (active) setReaction(null);
+      } catch (error) {
+        if (!active) return;
+        if (resourceUnavailable(error)) setReaction(null);
+        setRefreshFailed(true);
       } finally {
         if (active) setLoading(false);
       }
     }
-    setReaction(null);
     load();
     return () => {
       active = false;
@@ -70,7 +82,7 @@ export default function ReactionPage() {
           <ArrowLeft size={16} aria-hidden />{' '}
           {reaction?.messageId ? 'Back to message' : 'Dashboard'}
         </Link>
-        {loading ? (
+        {loading && !reaction ? (
           <div className="flex justify-center py-12" role="status">
             <LoadingSpinner />
             <span className="sr-only">Loading reaction</span>
@@ -97,6 +109,7 @@ export default function ReactionPage() {
               <Button
                 size="sm"
                 variant="outline"
+                isLoading={loading}
                 onClick={() => setRefresh(value => value + 1)}
                 leftIcon={<RefreshCw size={16} aria-hidden />}
               >
@@ -104,6 +117,9 @@ export default function ReactionPage() {
               </Button>
             </div>
             <ReactionContent reaction={reaction} />
+            {refreshFailed && (
+              <p role="alert" className="mt-3 text-sm">Couldn’t refresh. Showing the last reaction.</p>
+            )}
             {repliesUnavailable && (
               <p role="status" className="mt-3 text-sm">
                 Some replies may be missing. Refresh to try again.

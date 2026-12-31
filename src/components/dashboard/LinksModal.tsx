@@ -9,13 +9,16 @@ import LinkActions from './LinkActions';
 
 interface LinksModalProps {
   isOpen: boolean;
-  onClose: (changed: boolean) => void;
+  onClose: () => void;
+  onPrimaryDeleted: (url: string) => void;
+  shareableLink?: string | null;
+  loadLinks?: (force: boolean) => Promise<LinkData>;
   messageId: string;
   singleUseOnly?: boolean;
   passcode?: string | null;
 }
 
-interface LinkData {
+export interface LinkData {
   links: MessageLink[];
   singleUseOnly?: boolean;
   stats?: { liveOneTime: number; expiredOneTime: number };
@@ -24,6 +27,9 @@ interface LinkData {
 export default function LinksModal({
   isOpen,
   onClose,
+  onPrimaryDeleted,
+  shareableLink,
+  loadLinks,
   messageId,
   singleUseOnly,
   passcode,
@@ -32,29 +38,23 @@ export default function LinksModal({
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState<'once' | 'reusable' | 'delete' | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
-  const [changed, setChanged] = useState(false);
   const oneTimeOnly = singleUseOnly || data?.singleUseOnly;
 
-  const fetchLinks = useCallback(async () => {
+  const fetchLinks = useCallback(async (force = false) => {
     setLoading(true);
     try {
-      const res = await messageLinksApi.list(messageId);
-      setData({
-        links: res.data.links ?? [],
-        stats: res.data.stats,
-        singleUseOnly: res.data.singleUseOnly,
-      });
+      const result = loadLinks ? await loadLinks(force) : (await messageLinksApi.list(messageId)).data;
+      setData({ ...result, links: result.links ?? [] });
     } catch {
       setData(null);
     } finally {
       setLoading(false);
     }
-  }, [messageId]);
+  }, [messageId, loadLinks]);
 
   useEffect(() => {
     if (isOpen) {
       setDeleting(null);
-      setChanged(false);
       fetchLinks();
     }
   }, [isOpen, fetchLinks]);
@@ -64,9 +64,8 @@ export default function LinksModal({
     setPending(once ? 'once' : 'reusable');
     try {
       await messageLinksApi.create(messageId, once);
-      setChanged(true);
       toast.success('Link created');
-      await fetchLinks();
+      await fetchLinks(true);
     } catch {
       toast.error('Could not create a link. Please try again.');
     } finally {
@@ -79,9 +78,13 @@ export default function LinksModal({
     try {
       await messageLinksApi.delete(id);
       setDeleting(null);
-      setChanged(true);
+      // Only deleting the primary link changes the message's own share action.
+      const token = shareableLink?.split(/[?#]/, 1)[0].replace(/\/$/, '').split('/').pop();
+      if (shareableLink && (token === id || token === encodeURIComponent(id))) {
+        onPrimaryDeleted(shareableLink);
+      }
       toast.success('Link deleted');
-      await fetchLinks();
+      await fetchLinks(true);
     } catch {
       toast.error('Could not delete this link. Please try again.');
     } finally {
@@ -93,7 +96,7 @@ export default function LinksModal({
     <Modal
       isOpen={isOpen}
       onClose={() => {
-        if (!pending) onClose(changed);
+        if (!pending) onClose();
       }}
       title="Manage links"
       size="xl"
@@ -137,7 +140,7 @@ export default function LinksModal({
       ) : !data ? (
         <div role="alert" className="mt-5 text-sm">
           Couldn’t load your links.{' '}
-          <button className="underline" onClick={fetchLinks}>
+          <button className="underline" onClick={() => fetchLinks(true)}>
             Try again
           </button>
         </div>

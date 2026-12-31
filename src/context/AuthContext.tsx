@@ -11,9 +11,10 @@ interface AuthContextType {
   login: (signupAttempt?: string) => void;
   logout: (options?: { accountDeleted: true }) => Promise<boolean>;
   isAuthenticated: boolean;
-  refreshProfile: () => Promise<boolean>;
+  refreshProfile: (options?: { ifStale?: boolean }) => Promise<boolean>;
 }
 
+const PROFILE_FRESH_MS = 5_000;
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -21,6 +22,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
+  const initialProfile = useRef<ReturnType<typeof profileApi.getProfileMe> | null>(null);
+  const pendingRefresh = useRef<Promise<boolean> | null>(null);
+  const freshUntil = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -29,14 +33,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setError(null);
 
       try {
-        const response = await profileApi.getProfileMe();
-        if (active) setUser(response.data);
+        initialProfile.current ??= profileApi.getProfileMe();
+        const response = await initialProfile.current;
+        if (active) {
+          freshUntil.current = Date.now() + PROFILE_FRESH_MS;
+          setUser(response.data);
+        }
       } catch (err) {
         if (!active) return;
         console.error('Authentication failed:', err);
         setUser(null);
       } finally {
-        if (active) setIsLoading(false);
+        if (active) {
+          initialProfile.current = null;
+          setIsLoading(false);
+        }
       }
     };
 
@@ -44,28 +55,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => { active = false; };
   }, []);
 
-  const pendingRefresh = useRef(0);
   useEffect(() => {
     // The server can discover a new policy while a signed-in tab is open.
     function requireReview() {
-      pendingRefresh.current++;
+      pendingRefresh.current = null;
+      freshUntil.current = 0;
       setUser(current => current && { ...current, policyReview: 'required' });
     }
     window.addEventListener('reactlyve:policy-review', requireReview);
     return () => window.removeEventListener('reactlyve:policy-review', requireReview);
   }, []);
   const userId = user?.id;
-  const refreshProfile = useCallback(async () => {
+  const refreshProfile = useCallback(async (options?: { ifStale?: boolean }) => {
     if (!userId) return false;
-    const request = ++pendingRefresh.current;
+    // Page mounts may reuse a recent read. Writes and policy reviews always start a new one.
+    if (options?.ifStale) {
+      if (pendingRefresh.current) return pendingRefresh.current;
+      if (Date.now() < freshUntil.current) return true;
+    }
+    freshUntil.current = 0;
+    const request: Promise<boolean> = profileApi.getProfileMe()
+      .then(({ data }) => {
+        if (pendingRefresh.current !== request || data.id !== userId) return false;
+        freshUntil.current = Date.now() + PROFILE_FRESH_MS;
+        setUser(previous => (previous?.id === userId ? data : previous));
+        return true;
+      })
+      .catch(() => false);
+    pendingRefresh.current = request;
     try {
-      const { data } = await profileApi.getProfileMe();
-      if (request !== pendingRefresh.current || data.id !== userId) return false;
-      setUser(previous => (previous?.id === userId ? data : previous));
-      return true;
-    } catch {
-      // A background refresh must not clear a draft or interrupt link delivery.
-      return false;
+      return await request;
+    } finally {
+      if (pendingRefresh.current === request) pendingRefresh.current = null;
     }
   }, [userId]);
 
@@ -92,6 +113,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setError(null);
     try {
       await authApi.logout();
+      freshUntil.current = 0;
+      pendingRefresh.current = null;
       // Clear the profile in the same transition as the caller's navigation.
       // Otherwise the protected route can redirect to login before we reach home.
       startTransition(() => setUser(null));
@@ -99,6 +122,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // A confirmed account deletion must never leave a stale profile signed in.
       if (options?.accountDeleted) {
+        freshUntil.current = 0;
+        pendingRefresh.current = null;
         setUser(null);
         setError('Account deleted. We couldn’t confirm that your session cookie was cleared.');
       } else {

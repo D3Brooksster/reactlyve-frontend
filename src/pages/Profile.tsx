@@ -52,7 +52,7 @@ export default function ProfilePage() {
   useEffect(() => {
     let active = true;
     setIsLoading(true);
-    void refreshProfile().then(success => {
+    void refreshProfile({ ifStale: refresh === 0 }).then(success => {
       if (active) {
         setFailed(!success);
         setIsLoading(false);

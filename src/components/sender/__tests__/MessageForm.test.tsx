@@ -172,6 +172,49 @@ it('reports all distinct links if the list contains more than the requested coun
   expect(screen.queryByText('Retry missing links')).not.toBeInTheDocument();
 });
 
+it('limits concurrent writes, waits for the slowest and retries only the failed key', async () => {
+  (messagesApi.createWithFormData as jest.Mock).mockResolvedValue({
+    data: {
+      id: 'message',
+      shareableLink: '/m/link-0',
+      onetime: true,
+      singleUseOnly: true,
+    },
+  });
+  const finish: ((success: boolean) => void)[] = [];
+  const create = messageLinksApi.create as jest.Mock;
+  create.mockImplementation(() =>
+    new Promise(resolve => finish.push(success => resolve({ data: { success } })))
+  );
+  (messageLinksApi.list as jest.Mock)
+    .mockResolvedValueOnce(links(5))
+    .mockResolvedValueOnce(links(5))
+    .mockResolvedValueOnce(links(6));
+
+  await fillAndSubmit(6);
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(4));
+  expect(mockRefresh).toHaveBeenNthCalledWith(1, { ifStale: true });
+  expect(mockRefresh).toHaveBeenNthCalledWith(2);
+  await act(async () => finish[2](false));
+  expect(create).toHaveBeenCalledTimes(5);
+  expect(new Set(create.mock.calls.map(call => call[2])).size).toBe(5);
+  await act(async () => {
+    finish[4](true);
+    finish[3](true);
+    finish[1](true);
+  });
+  expect(messageLinksApi.list).not.toHaveBeenCalled();
+  await act(async () => finish[0](true));
+  expect(messageLinksApi.list).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(await screen.findByText('Retry missing links'));
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(6));
+  expect(create.mock.calls[5]).toEqual(create.mock.calls[2]);
+  await act(async () => finish[5](true));
+  await screen.findByText('6 of 6 one-time links created.');
+  expect(messagesApi.createWithFormData).toHaveBeenCalledTimes(1);
+});
+
 it('keeps the first one-time link available while the other two are loading', async () => {
   const shareableLink = 'https://example.com/m/link-0';
   (messagesApi.createWithFormData as jest.Mock).mockResolvedValue({

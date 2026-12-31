@@ -8,6 +8,7 @@ import MessageList from '../components/dashboard/MessageList';
 import Modal from '../components/common/Modal';
 import Button from '../components/common/Button';
 import api, { messagesApi } from '../services/api';
+import { resourceUnavailable } from '../utils/resourceUnavailable';
 
 const pageSize = 20;
 
@@ -56,7 +57,7 @@ function Overview({ stats }: Pick<DashboardData, 'stats'>) {
 }
 
 export default function Dashboard() {
-  const [data, setData] = useState<DashboardData | null>(null);
+  const [data, setData] = useState<(DashboardData & { page: number }) | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [messageToDelete, setMessageToDelete] = useState<MessageWithReactions | null>(null);
@@ -77,10 +78,12 @@ export default function Dashboard() {
           setPage(lastPage);
           return;
         }
-        setData(data);
+        setData({ ...data, page });
       })
-      .catch(() => {
-        if (active) setFailed(true);
+      .catch(error => {
+        if (!active) return;
+        if (resourceUnavailable(error)) setData(null);
+        setFailed(true);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -98,8 +101,14 @@ export default function Dashboard() {
       setMessageToDelete(null);
       toast.success('Message deleted');
       if (data?.messages.length === 1 && page > 1) {
+        setData(null);
         setPage(page - 1);
       } else {
+        setData(current => current && {
+          ...current,
+          messages: current.messages.filter(message => message.id !== messageToDelete.id),
+          stats: { ...current.stats, totalMessages: current.stats.totalMessages - 1 },
+        });
         setRefresh(value => value + 1);
       }
     } catch {
@@ -110,6 +119,7 @@ export default function Dashboard() {
   };
 
   const pages = Math.ceil((data?.stats.totalMessages ?? 0) / pageSize);
+  const current = data?.page === page ? data : null;
   const closeDialog = () => {
     if (!deleting) setMessageToDelete(null);
   };
@@ -120,7 +130,7 @@ export default function Dashboard() {
         <h1 className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">
           Dashboard
         </h1>
-        {data && !failed && (
+        {data && (!failed || current) && (
           <Button
             variant="outline"
             size="sm"
@@ -132,7 +142,7 @@ export default function Dashboard() {
           </Button>
         )}
       </div>
-      {failed ? (
+      {failed && !current ? (
         <div
           role="alert"
           className="rounded-2xl border border-neutral-200 bg-white px-5 py-12 text-center dark:border-neutral-700 dark:bg-neutral-850"
@@ -144,12 +154,14 @@ export default function Dashboard() {
         </div>
       ) : (
         <>
+          {failed && <p role="alert" className="mb-4">Couldn’t refresh. Showing your last results.</p>}
           {data && data.stats.totalMessages > 0 && <Overview stats={data.stats} />}
           <MessageList
-            messages={data?.messages ?? []}
+            key={page}
+            messages={current?.messages ?? []}
             onDeleteMessage={setMessageToDelete}
-            onLinksChanged={() => setRefresh(value => value + 1)}
-            loading={loading}
+            loading={!current}
+            refreshing={loading}
           />
           {pages > 1 && (
             <nav

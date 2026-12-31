@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import Profile from '../Profile';
 
@@ -23,6 +23,15 @@ const mockUser = {
 jest.mock('../../context/AuthContext', () => ({
   useAuth: () => ({ user: mockUser, refreshProfile: mockRefresh }),
 }));
+
+it('allows a recent profile on mount but forces a new read on retry', async () => {
+  mockRefresh.mockResolvedValueOnce(false);
+  render(<MemoryRouter><Profile /></MemoryRouter>);
+  fireEvent.click(await screen.findByText('Try again'));
+  expect(await screen.findByText('Account policies')).toBeVisible();
+  expect(mockRefresh).toHaveBeenNthCalledWith(1, { ifStale: true });
+  expect(mockRefresh).toHaveBeenNthCalledWith(2, { ifStale: false });
+});
 
 it.each(['user', 'guest'])('shows the hosted contact centre only for members (%s)', async role => {
   mockUser.role = role;

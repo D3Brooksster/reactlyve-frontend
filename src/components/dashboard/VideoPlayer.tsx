@@ -10,6 +10,7 @@ interface VideoPlayerProps {
   className?: string;
   onError?: (error: Error) => void;
   autoPlay?: boolean;
+  preload?: 'none' | 'metadata' | 'auto';
   loop?: boolean;
   controls?: boolean;
   muted?: boolean;
@@ -26,6 +27,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
   className,
   onError,
   autoPlay = false,
+  preload,
   loop = false,
   controls = true,
   muted = false,
@@ -48,7 +50,8 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [currentPlaybackRate, setCurrentPlaybackRate] = useState(1.0);
   const [isPipActive, setIsPipActive] = useState(false);
   const [showControls, setShowControls] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
+  // With preload disabled the first play gesture is what requests metadata.
+  const [isLoading, setIsLoading] = useState(preload !== 'none');
   const [hasError, setHasError] = useState(false);
 
   // Function to load metadata when video loads
@@ -258,6 +261,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
         ref={videoRef}
         src={src}
         poster={poster}
+        preload={preload}
         className="h-full w-full object-contain"
         autoPlay={autoPlay}
         onPlay={() => setIsPlaying(true)}

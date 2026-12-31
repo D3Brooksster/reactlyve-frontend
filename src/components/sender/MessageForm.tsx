@@ -17,6 +17,7 @@ import LinkGenerator, { type OneTimeLink } from './LinkGenerator';
 
 const MIN_PASSCODE_LENGTH = 4;
 const MAX_MESSAGE_LENGTH = 500;
+const MAX_CONCURRENT_LINK_CREATIONS = 4;
 
 // Use Zod's interpreter so validation never probes for dynamic code execution.
 z.config({ jitless: true });
@@ -108,15 +109,21 @@ async function refreshLinks(result: CreatedMessage): Promise<CreatedMessage> {
 async function createMissingLinks(result: CreatedMessage): Promise<CreatedMessage> {
   if (!result.id || !result.pendingKeys.length) return result;
   const pendingKeys: string[] = [];
-  for (const key of result.pendingKeys) {
-    try {
-      const response = await messageLinksApi.create(result.id, true, key);
-      if (response.data?.success === false) pendingKeys.push(key);
-    } catch {
-      // The original write may still commit. Always replay its key, even after a fresh list.
-      pendingKeys.push(key);
+  // Each worker claims one key at a time. Reconcile only after all writes have settled.
+  const queue = result.pendingKeys.values();
+  async function createLinks() {
+    for (const key of queue) {
+      try {
+        const response = await messageLinksApi.create(result.id, true, key);
+        if (response.data?.success === false) pendingKeys.push(key);
+      } catch {
+        // The original write may still commit. Always replay its key, even after a fresh list.
+        pendingKeys.push(key);
+      }
     }
   }
+  const workers = Math.min(MAX_CONCURRENT_LINK_CREATIONS, result.pendingKeys.length);
+  await Promise.all(Array.from({ length: workers }, createLinks));
   const created = Math.max(result.created, result.requested - pendingKeys.length);
   return refreshLinks({ ...result, pendingKeys, created });
 }
@@ -124,7 +131,7 @@ async function createMissingLinks(result: CreatedMessage): Promise<CreatedMessag
 const MessageForm = ({ className, initialMessage = '' }: MessageFormProps) => {
   const { user, refreshProfile } = useAuth();
   useEffect(() => {
-    void refreshProfile?.();
+    void refreshProfile?.({ ifStale: true });
   }, [refreshProfile]);
   const credits = user?.specialOccasionCredits ?? 0;
   const [spendCredit, setSpendCredit] = useState(false);

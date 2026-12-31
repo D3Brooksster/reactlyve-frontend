@@ -24,16 +24,17 @@ interface MessageListProps {
   messages: MessageWithReactions[];
   onDeleteMessage: Dispatch<MessageWithReactions>;
   loading: boolean;
-  onLinksChanged: () => void;
+  refreshing: boolean;
 }
 
 export default function MessageList({
   messages,
   onDeleteMessage,
   loading,
-  onLinksChanged,
+  refreshing,
 }: MessageListProps) {
   const [managing, setManaging] = useState<MessageWithReactions | null>(null);
+  const [revoked, setRevoked] = useState<string[]>([]);
 
   if (loading) {
     return (
@@ -117,7 +118,7 @@ export default function MessageList({
                 </div>
               </Link>
               <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
-                {reusableLink && (
+                {reusableLink && !revoked.includes(reusableLink) && (
                   <button
                     onClick={() => copyText(reusableLink, 'Link')}
                     className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-primary-700 hover:bg-primary-50 sm:px-3 dark:text-primary-300 dark:hover:bg-primary-900/30"
@@ -127,6 +128,7 @@ export default function MessageList({
                 )}
                 <button
                   onClick={() => setManaging(message)}
+                  disabled={refreshing}
                   className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 hover:bg-neutral-100 sm:px-3 dark:hover:bg-neutral-700"
                 >
                   <Link2 size={17} aria-hidden /> Manage links
@@ -134,6 +136,7 @@ export default function MessageList({
                 <button
                   className="ml-auto grid size-10 place-items-center rounded-lg text-neutral-500 hover:bg-red-50 hover:text-red-700 dark:text-neutral-400 dark:hover:bg-red-950 dark:hover:text-red-300"
                   title="Delete message"
+                  disabled={refreshing}
                   aria-label={`Delete message “${title.slice(0, 60)}”`}
                   onClick={() => onDeleteMessage(message)}
                 >
@@ -147,10 +150,9 @@ export default function MessageList({
       {managing && (
         <LinksModal
           isOpen
-          onClose={changed => {
-            setManaging(null);
-            if (changed) onLinksChanged();
-          }}
+          onClose={() => setManaging(null)}
+          shareableLink={managing.shareableLink}
+          onPrimaryDeleted={url => setRevoked(previous => [...previous, url])}
           messageId={managing.id}
           singleUseOnly={managing.singleUseOnly}
           passcode={managing.passcode}

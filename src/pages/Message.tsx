@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { ArrowLeft, ArrowUpRight, Copy, MailOpen, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -15,7 +15,8 @@ import { normalizeMessage } from '../utils/normalizeKeys';
 import { formatDateTime } from '../utils/formatters';
 import { getTransformedCloudinaryUrl } from '../utils/mediaHelpers';
 import VideoPlayer from '../components/dashboard/VideoPlayer';
-import LinksModal from '../components/dashboard/LinksModal';
+import LinksModal, { type LinkData } from '../components/dashboard/LinksModal';
+import { resourceUnavailable } from '../utils/resourceUnavailable';
 import { MessageDelivery } from '../components/dashboard/DeliveryStatus';
 import { copyText } from '../components/dashboard/clipboard';
 import LinkActions from '../components/dashboard/LinkActions';
@@ -24,6 +25,10 @@ import ReactionContent, { DownloadLink } from '../components/dashboard/ReactionC
 
 export default function Message() {
   const { id } = useParams<{ id: string }>();
+  return <MessageDetails key={id} id={id ?? ''} />;
+}
+
+function MessageDetails({ id }: { id: string }) {
   const navigate = useNavigate();
   const [showDeleteConfirmModal, setShowDeleteConfirmModal] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -36,10 +41,33 @@ export default function Message() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isLinksModalOpen, setIsLinksModalOpen] = useState(false);
-  const [linkStats, setLinkStats] = useState<{
-    liveOneTime: number;
-    expiredOneTime: number;
-  } | null>(null);
+  const [revokedLink, setRevokedLink] = useState<string | null>(null);
+  const [linkStats, setLinkStats] = useState<LinkData['stats']>();
+  const links = useRef<{ request: Promise<LinkData>; freshUntil: number } | null>(null);
+
+  // The initial stats and Manage links use the same response. Mutations bypass this snapshot.
+  const loadLinks = useCallback((force: boolean) => {
+    if (!force && links.current && Date.now() < links.current.freshUntil) {
+      return links.current.request;
+    }
+    const request: Promise<LinkData> = messageLinksApi.list(id)
+      .then(({ data }) => {
+        if (links.current?.request === request) {
+          links.current.freshUntil = Date.now() + 5_000;
+          setLinkStats(data.stats);
+        }
+        return data;
+      })
+      .catch(error => {
+        if (links.current?.request === request) {
+          links.current = null;
+          setLinkStats(undefined);
+        }
+        throw error;
+      });
+    links.current = { request, freshUntil: Infinity };
+    return request;
+  }, [id]);
 
   const { user: loggedInUser } = useAuth();
   const isGuestUser = loggedInUser?.role === 'guest';
@@ -60,37 +88,27 @@ export default function Message() {
     let active = true;
     setLoading(true);
     setError(null);
-    setLinkStats(null);
 
     messagesApi
       .getById(id)
       .then(({ data }) => {
         if (active) setMessage(normalizeMessage(data));
       })
-      .catch(() => {
-        if (active) setError('Failed to load message');
+      .catch(error => {
+        if (!active) return;
+        if (resourceUnavailable(error)) setMessage(null);
+        setError('Failed to load message');
       })
       .finally(() => {
         if (active) setLoading(false);
       });
-    messageLinksApi
-      .list(id)
-      .then(({ data }) => {
-        if (active) setLinkStats(data.stats ?? null);
-      })
-      .catch(() => {
-        if (active) setLinkStats(null);
-      });
+    // Stats are optional. The dialog provides a retry if the list is unavailable.
+    void loadLinks(refresh > 0).catch(() => {});
 
     return () => {
       active = false;
     };
-  }, [id, refresh]);
-
-  const handleLinksModalClose = (changed: boolean) => {
-    setIsLinksModalOpen(false);
-    if (changed) setRefresh(value => value + 1);
-  };
+  }, [id, refresh, loadLinks]);
 
   // Passcode Modal Handlers
   const handleOpenPasscodeModal = () => {
@@ -202,6 +220,10 @@ export default function Message() {
     setIsDeletingReaction(true);
     try {
       await reactionsApi.deleteReactionById(reactionToDeleteId);
+      setMessage(previous => previous && {
+        ...previous,
+        reactions: previous.reactions.filter(reaction => reaction.id !== reactionToDeleteId),
+      });
       setRefresh(value => value + 1);
       toast.success('Reaction deleted successfully');
     } catch (err) {
@@ -224,6 +246,7 @@ export default function Message() {
     setIsDeletingAllReactions(true);
     try {
       await reactionsApi.deleteAllForMessage(id);
+      setMessage(previous => previous && { ...previous, reactions: [] });
       setRefresh(value => value + 1);
       toast.success('All reactions for this message deleted successfully');
     } catch (err) {
@@ -235,7 +258,7 @@ export default function Message() {
     }
   };
 
-  if (loading) {
+  if (loading && !message) {
     return (
       <DashboardLayout>
         <div className="flex justify-center py-14" role="status">
@@ -246,7 +269,7 @@ export default function Message() {
     );
   }
 
-  if (error || !message || !id) {
+  if (!message || !id) {
     return (
       <DashboardLayout>
         <p role="alert" className="mb-4">
@@ -294,6 +317,7 @@ export default function Message() {
             variant="outline"
             size="sm"
             leftIcon={<RefreshCw size={16} aria-hidden />}
+            isLoading={loading}
             onClick={() => setRefresh(value => value + 1)}
           >
             Refresh
@@ -302,7 +326,7 @@ export default function Message() {
             variant="outline"
             size="sm"
             onClick={() => setShowDeleteConfirmModal(true)}
-            disabled={isDeleting}
+            disabled={isDeleting || loading}
             leftIcon={<Trash2 size={16} aria-hidden />}
           >
             Delete message
@@ -310,6 +334,7 @@ export default function Message() {
         </div>
       </div>
 
+      {error && <p className="mb-4" role="alert">Couldn’t refresh. Showing the last message details.</p>}
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <section className="min-w-0 rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6 dark:border-neutral-700 dark:bg-neutral-850">
           <h2 className="mb-3 flex items-center gap-2 text-lg font-bold tracking-tight">
@@ -371,7 +396,7 @@ export default function Message() {
                 One-time only. Use Manage links to copy a separate link for each person.
               </p>
             )}
-            {!message.singleUseOnly && !message.onetime && normalized.shareableLink && (
+            {!message.singleUseOnly && !message.onetime && normalized.shareableLink && normalized.shareableLink !== revokedLink && (
               <LinkActions url={normalized.shareableLink} passcode={message.passcode} />
             )}
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
@@ -383,7 +408,7 @@ export default function Message() {
                   </p>
                 )}
               </div>
-              <Button variant="outline" size="sm" onClick={() => setIsLinksModalOpen(true)}>
+              <Button variant="outline" size="sm" disabled={loading} onClick={() => setIsLinksModalOpen(true)}>
                 Manage links
               </Button>
             </div>
@@ -412,6 +437,7 @@ export default function Message() {
               )}
               <button
                 onClick={handleOpenPasscodeModal}
+                disabled={loading}
                 className="grid size-10 place-items-center rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-700"
                 aria-label="Edit passcode"
                 title="Edit passcode"
@@ -430,6 +456,7 @@ export default function Message() {
               </div>
               <button
                 onClick={handleOpenReactionLengthModal}
+                disabled={loading}
                 className="grid size-10 place-items-center rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-700"
                 aria-label="Edit reaction length"
                 title="Edit reaction length"
@@ -462,6 +489,7 @@ export default function Message() {
               variant="outline"
               size="sm"
               onClick={() => setShowDeleteAllReactionsModal(true)}
+              disabled={loading}
               isLoading={isDeletingAllReactions}
             >
               Clear all reactions
@@ -500,7 +528,7 @@ export default function Message() {
                   {!isGuestUser && (
                     <button
                       onClick={() => openDeleteReactionModal(reaction.id)}
-                      disabled={isDeletingReaction}
+                      disabled={isDeletingReaction || loading}
                       className="grid size-10 shrink-0 place-items-center rounded-lg text-neutral-500 hover:bg-red-50 hover:text-red-700 dark:text-neutral-400 dark:hover:bg-red-950 dark:hover:text-red-300"
                       title="Delete reaction"
                       aria-label="Delete reaction"
@@ -708,13 +736,18 @@ export default function Message() {
         </div>
       </Modal>
 
-      <LinksModal
-        isOpen={isLinksModalOpen}
-        onClose={handleLinksModalClose}
-        messageId={id}
-        singleUseOnly={message.singleUseOnly}
-        passcode={message.passcode}
-      />
+      {isLinksModalOpen && (
+        <LinksModal
+          isOpen
+          onClose={() => setIsLinksModalOpen(false)}
+          loadLinks={loadLinks}
+          shareableLink={message.shareableLink}
+          onPrimaryDeleted={setRevokedLink}
+          messageId={id}
+          singleUseOnly={message.singleUseOnly}
+          passcode={message.passcode}
+        />
+      )}
     </DashboardLayout>
   );
 }
