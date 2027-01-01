@@ -4,12 +4,14 @@ import toast from 'react-hot-toast';
 import {
   type Invitation,
   type InvitationResult,
+  claimReminderReview,
   loadInvitation,
   respondToInvitation,
 } from '../../services/emailInvitation';
 import { policyPath } from '../../utils/policyLinks';
 import { ACCEPTTHIS_PREFERENCES_URL } from '../constants/acceptThis';
 import Button from '../common/Button';
+import EmailMeasurement from '../common/EmailMeasurement';
 import Modal from '../common/Modal';
 
 const outcome: Record<InvitationResult, string> = {
@@ -22,6 +24,109 @@ const outcome: Record<InvitationResult, string> = {
     'We couldn’t confirm whether your choice was saved. Check your preferences in AcceptThis.',
 };
 
+function editingOrDeciding() {
+  return (
+    document.querySelector('[aria-modal="true"], dialog[open]') ||
+    document.activeElement?.matches(
+      'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
+    )
+  );
+}
+
+// AcceptThis displays the cookie prompt inside its own shadow root. Wait for
+// the prompt to close regardless of the choice, including rejection.
+function whenReady(show: () => void) {
+  let done = false;
+  const observer = new MutationObserver(check);
+  function stop() {
+    done = true;
+    observer.disconnect();
+    document.removeEventListener('focusout', afterFocus);
+    document.removeEventListener('visibilitychange', check);
+    window.removeEventListener('acceptthis:ready', check);
+  }
+  function afterFocus() {
+    queueMicrotask(check);
+  }
+  function check() {
+    if (done) return;
+    const banner = document.querySelector('[data-acceptthis]')?.shadowRoot;
+    if (
+      document.hidden ||
+      editingOrDeciding() ||
+      banner?.querySelector('[role="dialog"], dialog[open]')
+    ) {
+      const options = {
+        childList: true,
+        subtree: true,
+        attributeFilter: ['aria-modal', 'open', 'role'],
+      };
+      observer.observe(document.body, options);
+      if (banner) observer.observe(banner, options);
+      return;
+    }
+    stop();
+    show();
+  }
+  document.addEventListener('focusout', afterFocus);
+  document.addEventListener('visibilitychange', check);
+  window.addEventListener('acceptthis:ready', check);
+  check();
+  return stop;
+}
+
+function ReviewPrompt({ privacy, close }: { privacy: number; close: () => void }) {
+  return (
+    <Modal
+      isOpen
+      size="lg"
+      title="Your personalised reminders are paused"
+      onClose={close}
+      footer={
+        <div className="flex w-full flex-col gap-2 sm:flex-row sm:justify-end">
+          <Button variant="outline" onClick={close}>
+            Dismiss
+          </Button>
+          <a
+            className="btn btn-primary"
+            href={ACCEPTTHIS_PREFERENCES_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={close}
+          >
+            Review email preferences
+            <span className="sr-only"> (opens in a new tab)</span>
+          </a>
+        </div>
+      }
+    >
+      <div className="space-y-3 text-sm leading-6">
+        <p>
+          You previously chose personalised reminders. We’ve updated our{' '}
+          <a
+            href={policyPath('privacy', privacy)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold underline underline-offset-2"
+          >
+            Privacy Notice (version {privacy})<span className="sr-only"> (opens in a new tab)</span>
+          </a>{' '}
+          and paused those emails. Your reaction alerts are separate.
+        </p>
+        <p>
+          To restart reminders, verify your account email in AcceptThis, choose personalised
+          reminders and save your preferences. Opening the preference centre won’t change them.
+        </p>
+        <p>
+          Dismiss this message to leave reminders paused. You can review your choices later in
+          Profile under Marketing emails.
+        </p>
+        <EmailMeasurement />
+      </div>
+    </Modal>
+  );
+}
+
 export default function EmailInvitation() {
   const lookup = useRef<Promise<Invitation | null>>();
   const decided = useRef(false);
@@ -33,16 +138,24 @@ export default function EmailInvitation() {
 
   useEffect(() => {
     let active = true;
+    let cancel: (() => void) | undefined;
     lookup.current ??= loadInvitation();
     void lookup.current.then(invitation => {
-      // Never cover a decision or an editor the member has already opened.
-      if (!active || !invitation || document.querySelector('[aria-modal="true"], dialog[open]'))
+      if (!active || !invitation) return;
+      if ('review' in invitation) {
+        cancel = whenReady(() => {
+          void claimReminderReview(invitation).then(claimed => {
+            // A new editor or dialog may have opened during the request.
+            if (active && claimed) cancel = whenReady(() => setForm(invitation));
+          });
+        });
         return;
-      if (document.activeElement?.matches('input, textarea, [contenteditable="true"]')) return;
-      setForm(invitation);
+      }
+      if (!editingOrDeciding()) setForm(invitation);
     });
     return () => {
       active = false;
+      cancel?.();
     };
   }, []);
 
@@ -58,7 +171,7 @@ export default function EmailInvitation() {
   }
 
   async function subscribe() {
-    if (!form || !checked || decided.current) return;
+    if (!form || 'review' in form || !checked || decided.current) return;
     decided.current = true;
     setSaving(true);
     const status = await respondToInvitation({
@@ -72,6 +185,8 @@ export default function EmailInvitation() {
   }
 
   if (!form || closed) return null;
+  if ('review' in form)
+    return <ReviewPrompt privacy={form.privacy} close={() => setClosed(true)} />;
   return (
     <Modal
       isOpen

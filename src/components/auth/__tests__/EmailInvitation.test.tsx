@@ -28,6 +28,7 @@ const invitation = {
   label: 'Email me up to two reminders in 30 days based on my activity.',
   days: 90,
 };
+const review = { review: true, form: 3, privacy: 5 };
 const response = (status: number, body: unknown) => ({ status, json: async () => body });
 
 beforeEach(() => {
@@ -159,11 +160,134 @@ it.each(['blocked', 'anonymous guest', 'reload'])('skips the check for %s', asyn
   expect(screen.getByText('Dashboard')).toBeVisible();
 });
 
+it.each(['Dismiss', 'Close', 'Review email preferences'])(
+  'claims a paused reminder review once and closes via %s without a consent request',
+  async action => {
+    request
+      .mockReset()
+      .mockResolvedValueOnce(response(200, review))
+      .mockResolvedValueOnce(response(200, { status: 'review' }));
+    await visit();
+    expect(
+      screen.getByRole('dialog', { name: /your personalised reminders are paused/i })
+    ).toBeVisible();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save my choice' })).toBeNull();
+    expect(screen.getByText(/verify your account email in AcceptThis/)).toBeVisible();
+    expect(screen.getByText(/Profile under Marketing emails/)).toBeVisible();
+    expect(screen.getByRole('link', { name: /Privacy Notice/i })).toHaveAttribute(
+      'href',
+      '/privacy?v=5'
+    );
+    const centre = screen.getByRole('link', { name: /Review email preferences/ });
+    expect(centre).toHaveAttribute(
+      'href',
+      'https://acceptthis.co.uk/#preferences/3b7e89a8-3c94-4bbd-a228-fb6d2475bdfb'
+    );
+    expect(centre).toHaveAttribute('target', '_blank');
+    expect(centre).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(request).toHaveBeenNthCalledWith(
+      2,
+      endpoint,
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'include',
+        cache: 'no-store',
+        redirect: 'error',
+        body: JSON.stringify({ action: 'review', form: 3, privacy: 5 }),
+      })
+    );
+    await click(
+      action === 'Review email preferences' ? centre : screen.getByRole('button', { name: action })
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('Dashboard')).toBeVisible();
+    expect(request).toHaveBeenCalledTimes(2);
+  }
+);
+
+it.each([
+  [204, null],
+  [503, null],
+  [200, { status: 'confirmed' }],
+  [200, { status: 'review', extra: true }],
+] as const)(
+  'requires a successful review claim before display (%i, %j)',
+  async (status, result) => {
+    request
+      .mockReset()
+      .mockResolvedValueOnce(response(200, review))
+      .mockResolvedValueOnce(response(status, result));
+    await visit();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Dashboard')).toBeVisible();
+  }
+);
+
+it('waits for cookie choices and active editors before claiming and rechecks before showing', async () => {
+  const widget = document.createElement('div');
+  widget.dataset.acceptthis = 'test';
+  const banner = document.createElement('section');
+  banner.setAttribute('role', 'dialog');
+  widget.attachShadow({ mode: 'open' }).append(banner);
+  const field = document.createElement('textarea');
+  const other = document.createElement('div');
+  document.body.append(widget, field, other);
+  try {
+    request
+      .mockReset()
+      .mockResolvedValueOnce(response(200, review))
+      .mockImplementationOnce(async () => {
+        other.setAttribute('aria-modal', 'true');
+        return response(200, { status: 'review' });
+      });
+    await visit();
+    expect(request).toHaveBeenCalledTimes(1);
+    field.focus();
+    await act(async () => banner.remove());
+    expect(request).toHaveBeenCalledTimes(1);
+    await act(async () => field.blur());
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => other.remove());
+    expect(screen.getByRole('dialog')).toBeVisible();
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally {
+    widget.remove();
+    field.remove();
+    other.remove();
+  }
+});
+
+it('does not claim an unseen prompt after leaving the sign-in page', async () => {
+  request.mockReset().mockResolvedValueOnce(response(200, review));
+  const other = document.createElement('dialog');
+  other.open = true;
+  document.body.append(other);
+  try {
+    let view!: ReturnType<typeof render>;
+    await act(async () => {
+      view = render(routes());
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    view.unmount();
+    await act(async () => other.remove());
+    expect(request).toHaveBeenCalledTimes(1);
+  } finally {
+    other.remove();
+  }
+});
+
 it.each([
   [204, null],
   [503, null],
   [200, { ...invitation, label: ' ' }],
   [200, { ...invitation, form: 0 }],
+  [200, { ...review, form: -1 }],
+  [200, { ...review, privacy: '5' }],
+  [200, { ...review, review: false }],
+  [200, { ...invitation, review: true }],
 ] as const)('keeps access open without a valid invitation (%i, %j)', async (status, data) => {
   request.mockReset().mockResolvedValue(response(status, data));
   await visit();
