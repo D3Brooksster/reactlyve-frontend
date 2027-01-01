@@ -46,7 +46,7 @@ afterEach(() => {
 
 async function preview() {
   const complete = jest.fn();
-  const element = <WebcamRecorder onRecordingComplete={complete} />;
+  const element = <WebcamRecorder committed onRecordingComplete={complete} />;
   const { rerender, unmount } = render(element);
   await act(async () => { jest.advanceTimersByTime(0); });
   expect(FFmpeg).not.toHaveBeenCalled();
@@ -57,12 +57,40 @@ async function preview() {
     Object.defineProperty(blob, 'size', { value: size });
     (useMediaRecorder as jest.Mock).mockReturnValue({ status: 'stopped', recordedBlob: blob });
     await act(async () => {
-      rerender(<WebcamRecorder onRecordingComplete={complete} />);
+      rerender(<WebcamRecorder committed onRecordingComplete={complete} />);
     });
     return blob;
   };
   return { stop, complete, unmount };
 }
+
+it.each(['pagehide', 'mute', 'ended'])('stops an open take on %s and keeps the original partial clip', async event => {
+  const track = Object.assign(new EventTarget(), { enabled: true, readyState: 'live', muted: false });
+  const stream = { active: true, getTracks: () => [track], getVideoTracks: () => [track], getAudioTracks: () => [track] };
+  const stopRecording = jest.fn();
+  const stopWebcam = jest.fn();
+  const complete = jest.fn();
+  (useWebcam as jest.Mock).mockReturnValue({
+    stream, videoRef: { current: null }, startWebcam: jest.fn().mockResolvedValue(undefined), stopWebcam,
+  });
+  (useMediaRecorder as jest.Mock).mockReturnValue({ status: 'recording', duration: 1000, stopRecording });
+  const { rerender } = render(<WebcamRecorder committed onRecordingComplete={complete} />);
+  await act(async () => { jest.advanceTimersByTime(0); });
+  act(() => {
+    if (event === 'mute') track.muted = true;
+    if (event === 'ended') track.readyState = 'ended';
+    (event === 'pagehide' ? window : track).dispatchEvent(new Event(event));
+    window.dispatchEvent(new Event('pagehide'));
+  });
+  expect(stopRecording).toHaveBeenCalledTimes(1);
+  expect(stopWebcam).toHaveBeenCalledTimes(1);
+  expect(complete).not.toHaveBeenCalled();
+  const blob = new Blob(['partial']);
+  (useMediaRecorder as jest.Mock).mockReturnValue({ status: 'stopped', recordedBlob: blob, stopRecording });
+  rerender(<WebcamRecorder committed onRecordingComplete={complete} />);
+  expect(complete).toHaveBeenCalledTimes(1);
+  expect(complete).toHaveBeenCalledWith(blob, true);
+});
 
 it('does not start FFmpeg for camera preview or a recording at the threshold', async () => {
   const { stop, complete } = await preview();

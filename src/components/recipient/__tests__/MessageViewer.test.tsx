@@ -16,21 +16,25 @@ jest.mock('react-hot-toast', () => ({ success: jest.fn(), error: jest.fn() }));
 jest.mock('../../../utils/mediaHelpers', () => ({ getTransformedCloudinaryUrl: (url: string) => url }));
 jest.mock('../../common/DarkModeToggle', () => () => null);
 const mockRequestMedia = jest.fn();
+const mockStillRecording = jest.fn();
 jest.mock('../WebcamRecorder', () => {
   const { useEffect } = jest.requireActual('react');
-  return function Recorder({ triggerCountdownSignal, onCountdownComplete, onRecordingComplete, onReadyChange }: {
+  return function Recorder({ triggerCountdownSignal, committed, onRecordingStarted, onRecordingComplete, onReadyChange }: {
     onReadyChange: (ready: boolean) => void;
     triggerCountdownSignal: boolean;
-    onCountdownComplete: () => void;
+    committed: boolean;
+    onRecordingStarted: (stillRecording: () => boolean) => void;
     onRecordingComplete: (blob: Blob) => void;
   }) {
     useEffect(() => {
       mockRequestMedia();
       onReadyChange(true);
     }, [onReadyChange]);
-    return triggerCountdownSignal ? (
+    useEffect(() => {
+      if (triggerCountdownSignal && !committed) onRecordingStarted(mockStillRecording);
+    }, [triggerCountdownSignal, committed, onRecordingStarted]);
+    return committed ? (
       <button onClick={() => {
-        onCountdownComplete();
         onRecordingComplete(new Blob(['recording']));
       }}>Finish recording</button>
     ) : null;
@@ -80,6 +84,7 @@ const revokeURL = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
 beforeEach(() => {
   localStorage.clear();
   jest.resetAllMocks();
+  mockStillRecording.mockReturnValue(true);
   Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: jest.fn(() => 'blob:first-take') });
   Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: jest.fn() });
   jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
@@ -191,11 +196,31 @@ it('waits for a verified passcode before loading protected content and prompting
   expect(reactionsApi.init).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Enable camera and mic'));
   await finishRecording();
-  expect(reactionsApi.init).toHaveBeenCalledWith('message', expect.any(String), 'Sam', 'link', 'correct');
+  expect(reactionsApi.init).toHaveBeenCalledWith('message', expect.any(String), 'Sam', 'link', 'correct', true);
   expect(localStorage.length).toBe(1);
   expect(JSON.parse(localStorage.getItem(localStorage.key(0)!)!)).toEqual({
     id: expect.any(String), started: true, expiresAt: expect.any(Number),
   });
+});
+
+it('keeps the link spent without revealing or uploading if the recorder stopped before the acknowledgement', async () => {
+  await openMessage(undefined, undefined, true);
+  let acknowledge!: () => void;
+  (reactionsApi.init as jest.Mock).mockReturnValueOnce(new Promise(resolve => {
+    acknowledge = () => resolve({ data: { reactionId: 'rx' } });
+  }));
+  fireEvent.change(screen.getByLabelText(/say hello/i), { target: { value: 'Sam' } });
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Start Reaction' }));
+  expect(reactionsApi.init).toHaveBeenCalledTimes(1);
+  mockStillRecording.mockReturnValue(false);
+  await act(async () => { acknowledge(); });
+  expect(screen.getByText('Recording interrupted')).toBeVisible();
+  expect(screen.queryByText('Hello')).toBeNull();
+  expect(screen.queryByText('Finish recording')).toBeNull();
+  expect(screen.queryByText('Start Reaction')).toBeNull();
+  expect(reactionsApi.uploadVideoToReaction).not.toHaveBeenCalled();
+  expect(JSON.parse(localStorage.getItem('reaction-session-message-link')!).started).toBe(true);
 });
 
 it('lets recipients leave preview without starting a reaction or consuming the link', async () => {
@@ -204,6 +229,20 @@ it('lets recipients leave preview without starting a reaction or consuming the l
   expect(screen.getByRole('button', { name: /enable camera and mic/i })).toBeInTheDocument();
   expect(screen.queryByLabelText(/say hello/i)).not.toBeInTheDocument();
   expect(reactionsApi.init).not.toHaveBeenCalled();
+});
+
+it('rechecks the first take before claiming if a different tab has started', async () => {
+  await openMessage(undefined, undefined, true);
+  fireEvent.change(screen.getByLabelText(/say hello/i), { target: { value: 'Sam' } });
+  fireEvent.click(screen.getByRole('checkbox'));
+  localStorage.setItem('reaction-session-message-link', JSON.stringify({
+    id: 'other-tab', started: true, expiresAt: Date.now() + 60000,
+  }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start Reaction' })); });
+  expect(screen.getByText('Reaction already started')).toBeInTheDocument();
+  expect(reactionsApi.init).not.toHaveBeenCalled();
+  expect(reactionsApi.uploadVideoToReaction).not.toHaveBeenCalled();
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
 });
 
 it('respects Retry-After when starting a reaction without consuming the link', async () => {
@@ -359,7 +398,7 @@ it('preserves legacy first takes and pending retries for a fixed 30 days, then c
   await openMessage();
   (reactionsApi.uploadVideoToReaction as jest.Mock).mockResolvedValue({ data: { success: true } });
   await finishRecording();
-  expect(reactionsApi.init).toHaveBeenCalledWith('message', 'pending-id', 'Sam', 'link', undefined);
+  expect(reactionsApi.init).toHaveBeenCalledWith('message', 'pending-id', 'Sam', 'link', undefined, true);
   expect(JSON.parse(localStorage.getItem(pending)!)).toEqual({ id: 'pending-id', started: true, expiresAt });
 
   clock.mockReturnValue(expiresAt);

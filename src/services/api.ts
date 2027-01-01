@@ -36,7 +36,8 @@ api.interceptors.response.use(
       code === 'SUBSCRIPTION_AGREEMENT_REQUIRED' ||
       code === 'SUBSCRIPTION_AGREEMENT_UNAVAILABLE' ||
       url.endsWith('/verify-passcode') ||
-      (url.startsWith('/reactions/init/') && error.response?.status === 429)
+      url.startsWith('/reactions/init/') ||
+      /^\/reactions\/[^/]+\/video$/.test(url)
     ) {
       return Promise.reject(error);
     }
@@ -125,14 +126,15 @@ export const messageLinksApi = {
 
 // ------------------ REACTIONS API ------------------
 export const reactionsApi = {
-  init: (messageId: string, sessionId: string, name?: string, linkId?: string, passcode?: string) => {
+  init: (messageId: string, sessionId: string, name: string, linkId: string, passcode: string | undefined, recordingReady: true) => {
     return api.post(`/reactions/init/${messageId}`, {
       sessionid: sessionId,
       name,
       linkId,
       oneTake: true,
+      recordingReady,
       passcode,
-    });
+    }, { timeout: 8000 });
   },
 
   uploadVideoToReaction: (reactionId: string, video: Blob) => {
@@ -140,6 +142,7 @@ export const reactionsApi = {
     formData.append('video', video, video.type.startsWith('video/mp4') ? 'reaction.mp4' : 'reaction.webm');
     // Backend returns { success, message, videoUrl } (camelCase)
     return api.put(`/reactions/${reactionId}/video`, formData, {
+      timeout: 120_000,
       headers: {
         'Content-Type': 'multipart/form-data',
       },

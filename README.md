@@ -1,5 +1,9 @@
 # Reactlyve Frontend
 
+## Recipient readiness
+
+See the [device checklist and five-pair birthday pilot](docs/recipient-pilot.md) for the consent flow, browser checks, failure cases, test commands and staged rollout. A disposable local audio/video check runs after explicit consent during the countdown. The real recorder must start before the app requests a one-time reaction. The message opens only on server confirmation. Keep the original tab open to recover an interrupted upload.
+
 ## Overview
 
 Reactlyve is a modern web application that allows users to create and share surprise messages (video, image, or text) and, **with recipient consent**, record their authentic reactions via webcam. Built with React, TypeScript, and Tailwind CSS, it offers a seamless user experience with a focus on capturing genuine moments and respecting user privacy.

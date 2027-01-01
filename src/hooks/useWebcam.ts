@@ -167,40 +167,25 @@ const useWebcam = (options: UseWebcamOptions = {}): UseWebcamReturn => {
       streamRef.current?.getTracks().forEach(track => track.stop());
       streamRef.current = mediaStream;
       setStream(mediaStream);
-      await checkPermission();
-      if (request !== requestId.current) return;
+      // Permission queries are advisory and unsupported on some browsers.
+      void checkPermission();
 
       if (video && videoRef.current) {
         videoRef.current.srcObject = mediaStream;
 
-        await new Promise<void>(resolve => {
-          const ref = videoRef.current;
-          if (!ref) return resolve();
-
-          if (typeof ref.readyState === 'number' && ref.readyState >= 1) {
-            resolve();
-          } else {
-            ref.onloadedmetadata = () => resolve();
-          }
-        });
-
-        if (request !== requestId.current) return;
-        try {
-          await videoRef.current.play().catch(err => {
-            console.warn('Autoplay blocked or playback failed:', err);
-          });
-        } catch (err) {
-          console.warn('Video play() failed:', err);
-        }
+        // play() resolves when playback actually starts. Don't leave a black
+        // preview holding the devices forever if metadata/playback stalls.
+        await withTimeout(videoRef.current.play(), 10000);
       }
     } catch (err) {
       if (request !== requestId.current) return;
+      stopWebcam();
       setError(new Error('Could not access webcam: ' + err));
       throw err;
     } finally {
       if (request === requestId.current) setIsLoading(false);
     }
-  }, [facingMode, width, height, audio, video, checkPermission]);
+  }, [facingMode, width, height, audio, video, checkPermission, stopWebcam]);
 
   return {
     stream,

@@ -28,6 +28,7 @@ const useMediaRecorder = ({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
   const durationInterval = useRef<number | null>(null);
+  const eventTimeout = useRef<number | undefined>(undefined);
   const startTime = useRef<number | null>(null);
 
   const getSupportedMimeType = useCallback(() => {
@@ -47,6 +48,35 @@ const useMediaRecorder = ({
     return fallbacks.find(type => MediaRecorder.isTypeSupported(type)) || '';
   }, [mimeType]);
 
+  const releaseRecorder = useCallback(() => {
+    window.clearTimeout(eventTimeout.current);
+    if (durationInterval.current !== null) window.clearInterval(durationInterval.current);
+    durationInterval.current = null;
+    const recorder = mediaRecorderRef.current;
+    mediaRecorderRef.current = null;
+    chunksRef.current = [];
+    if (!recorder) return;
+    recorder.onstart = recorder.ondataavailable = recorder.onstop = recorder.onerror = null;
+    if (recorder.state !== 'inactive') {
+      try { recorder.stop(); } catch { /* Stream cleanup also stops the device. */ }
+    }
+  }, []);
+
+  const fail = useCallback(() => {
+    releaseRecorder();
+    setError(new Error('Recording failed'));
+    setStatus('error');
+  }, [releaseRecorder]);
+
+  const stopRecording = useCallback(() => {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder || recorder.state === 'inactive') return;
+    window.clearTimeout(eventTimeout.current);
+    eventTimeout.current = window.setTimeout(fail, 5000);
+    if (durationInterval.current !== null) window.clearInterval(durationInterval.current);
+    try { recorder.stop(); } catch { fail(); }
+  }, [fail]);
+
   const updateDuration = useCallback(() => {
     if (!startTime.current) return;
 
@@ -57,31 +87,20 @@ const useMediaRecorder = ({
       stopRecording();
       setIsDurationLimitReached(true);
     }
-  }, [maxDuration]);
+  }, [maxDuration, stopRecording]);
 
-  const stopRecording = useCallback(() => {
-    const recorder = mediaRecorderRef.current;
-    if (recorder && recorder.state !== 'inactive') {
-      recorder.stop();
-    }
-
-    if (durationInterval.current !== null) {
-      clearInterval(durationInterval.current);
-      durationInterval.current = null;
-    }
-  }, []);
-
-  const startRecording = useCallback(() => {
+  const startRecording = useCallback((verified?: MediaRecorderOptions, onStarted?: (stillRecording: () => boolean) => void) => {
+    if (mediaRecorderRef.current) return;
     if (!stream) {
-      setError(new Error('Stream not available'));
+      fail();
       return;
     }
 
     try {
-      const type = getSupportedMimeType();
+      const type = verified?.mimeType || getSupportedMimeType();
       if (!type) throw new Error('No supported mime type for recording.');
 
-      const recorder = new MediaRecorder(stream, {
+      const recorder = new MediaRecorder(stream, verified ?? {
         mimeType: type,
         audioBitsPerSecond,
         videoBitsPerSecond,
@@ -90,9 +109,20 @@ const useMediaRecorder = ({
       chunksRef.current = [];
       setRecordedBlob(null);
       setError(null);
-      setStatus('recording');
       setIsDurationLimitReached(false);
-      startTime.current = Date.now();
+      let started = false;
+      recorder.onstart = () => {
+        if (started || recorder.state !== 'recording') return;
+        started = true;
+        window.clearTimeout(eventTimeout.current);
+        startTime.current = Date.now();
+        setStatus('recording');
+        durationInterval.current = window.setInterval(updateDuration, 100);
+        // An init acknowledgement can arrive after a native stop/error,
+        // before React has rendered the new state. Check this exact recorder.
+        onStarted?.(() => mediaRecorderRef.current === recorder && recorder.state === 'recording' &&
+          (!maxDuration || Date.now() - startTime.current! < maxDuration));
+      };
 
       recorder.ondataavailable = (e: BlobEvent) => {
         if (e.data && e.data.size > 0) {
@@ -101,54 +131,49 @@ const useMediaRecorder = ({
       };
 
       recorder.onstop = () => {
+        if (!started || !chunksRef.current.length) return fail();
         try {
-          const blob = new Blob(chunksRef.current, { type });
+          // Keep codec parameters (including unquoted commas) out of the
+          // multipart Content-Type. Playback and upload use the container.
+          const container = (recorder.mimeType || type).split(';', 1)[0];
+          const blob = new Blob(chunksRef.current, { type: container });
+          releaseRecorder();
           setRecordedBlob(blob);
           setStatus('stopped');
         } catch {
-          setError(new Error('Error creating blob'));
-          setStatus('error');
+          fail();
         }
       };
 
-      recorder.onerror = (e: unknown) => {
-        const message = (e as any)?.error?.message || 'Recording error';
-        setError(new Error(message));
-        setStatus('error');
-      };
-
+      recorder.onerror = fail;
       mediaRecorderRef.current = recorder;
+      eventTimeout.current = window.setTimeout(fail, 5000);
       recorder.start(timeSlice);
-
-      durationInterval.current = window.setInterval(updateDuration, 100);
-    } catch (err) {
-      setError(err instanceof Error ? err : new Error('Unknown recording error'));
-      setStatus('error');
+    } catch {
+      fail();
     }
   }, [
     stream,
     getSupportedMimeType,
     timeSlice,
+    maxDuration,
     updateDuration,
+    fail,
+    releaseRecorder,
     audioBitsPerSecond,
     videoBitsPerSecond,
   ]);
 
   const clearRecording = useCallback(() => {
-    chunksRef.current = [];
+    releaseRecorder();
     setRecordedBlob(null);
     setDuration(0);
     setIsDurationLimitReached(false);
     setStatus('inactive');
     setError(null);
-  }, []);
+  }, [releaseRecorder]);
 
-  useEffect(() => {
-    return () => {
-      stopRecording();
-      clearRecording();
-    };
-  }, [stopRecording, clearRecording]);
+  useEffect(() => releaseRecorder, [releaseRecorder]);
 
   return {
     status,

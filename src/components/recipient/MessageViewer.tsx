@@ -20,7 +20,7 @@ import { MESSAGE_ERRORS, REACTION_ERRORS } from '../constants/errorMessages';
 import { useRetryAfter } from '../../hooks/useRetryAfter';
 import { newSession, reactionSessionKey, readSession, saveSession } from './reactionSessions';
 
-type RecordedReaction = { id: string; blob: Blob };
+type RecordedReaction = { id: string; blob: Blob; interrupted: boolean };
 
 const MAX_RETRIES = 3;
 const COUNTDOWN_SECONDS = 5;
@@ -39,9 +39,11 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
   const [uploadStatus, setUploadStatus] = useState<UploadStatus>('uploading');
   const captured = useRef(false);
   const startInFlight = useRef(false);
+  const initInFlight = useRef(false);
   const uploadInFlight = useRef(false);
   const normalizedMessage = normalizeMessage(message);
   const [reactionId, setReactionId] = useState<string | null>(null);
+  const [interruptedBeforeReveal, setInterruptedBeforeReveal] = useState(false);
   const [recipientName, setRecipientName] = useState('');
   const [mediaError, setMediaError] = useState(false);
   const [readyMediaUrl, setReadyMediaUrl] = useState('');
@@ -52,8 +54,16 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
   const [previewEnabled, setPreviewEnabled] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
-  const [countdownComplete, setCountdownComplete] = useState(false);
-  const revealMessage = useCallback(() => setCountdownComplete(true), []);
+  const countdownComplete = !!reactionId;
+  const preparationFailed = useCallback(() => {
+    if (initInFlight.current) return;
+    startInFlight.current = false;
+    setIsStarting(false);
+    setConsent(false);
+    setPreviewEnabled(false);
+    setCameraReady(false);
+    setSessionError('We couldn’t check your camera and mic. Your link hasn’t been used. Try again here or open it in Safari on iPhone or Chrome on Android.');
+  }, []);
   const [replyText, setReplyText] = useState('');
   const [isSendingReply, setIsSendingReply] = useState(false);
   const [replyError, setReplyError] = useState<string | null>(null);
@@ -109,6 +119,8 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
       setReadyMediaUrl(mediaUrl);
     };
     if (media instanceof HTMLVideoElement) {
+      media.muted = true;
+      media.playsInline = true;
       media.preload = 'auto';
       media.oncanplay = ready;
     } else {
@@ -134,7 +146,7 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
   const unfinished = isStarting || (!!reactionId && uploadStatus !== 'confirmed');
   usePrompt({
     when: unfinished,
-    message: 'Your reaction hasn’t finished uploading. If you leave, you can’t record again. Leave anyway?',
+    message: 'Leaving may interrupt your reaction. Once the message opens you can’t record again. Leave anyway?',
   });
 
   useEffect(() => {
@@ -164,10 +176,10 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
   }, []);
 
   const handleReactionComplete = useCallback(
-    (blob: Blob) => {
+    (blob: Blob, interrupted: boolean) => {
       if (!reactionId || captured.current) return;
       captured.current = true;
-      const take = { id: reactionId, blob };
+      const take = { id: reactionId, blob, interrupted };
       setRecording(take);
       void uploadReaction(take);
     },
@@ -195,30 +207,53 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
     consent && cameraReady && recipientName.trim() &&
     !isStarting && !reactionId && !mediaUnavailable && !retryLabel;
 
-  const handleStartReaction = async () => {
+  const handleStartReaction = () => {
     if (!canStart || startInFlight.current) return;
+    startInFlight.current = true;
+    setSessionError(null);
+    setIsStarting(true);
+  };
+
+  // Only the real recorder's native start event can reach this point, after
+  // the disposable check and countdown. Never reveal on a rejected init.
+  const claimReaction = async (stillRecording: () => boolean) => {
+    if (!startInFlight.current || initInFlight.current || reactionId) return;
+    if (!consent || !cameraReady || mediaUnavailable) return preparationFailed();
 
     // Persist only the opaque ID, first-take status and expiry.
     // A lost init response must reuse the same session, even after a reload.
     const session = readSession(sessionKey) ?? newSession(uuidv4());
     if (session.started) {
+      startInFlight.current = false;
+      setIsStarting(false);
       setAlreadyStarted(true);
       return;
     }
     if (!saveSession(sessionKey, session)) {
+      startInFlight.current = false;
+      setIsStarting(false);
       setSessionError('Allow site storage to keep this link limited to your first reaction.');
       return;
     }
 
-    startInFlight.current = true;
-    setIsStarting(true);
-    setSessionError(null);
+    initInFlight.current = true;
     try {
-      const res = await reactionsApi.init(message.id, session.id, recipientName.trim(), linkId, passcode);
+      const res = await reactionsApi.init(message.id, session.id, recipientName.trim(), linkId, passcode, true);
       if (!res.data.reactionId) throw new Error('Missing reaction ID');
       saveSession(sessionKey, { ...session, started: true });
+      // A late success spends the link, but a clip that ended before the
+      // surprise appeared must never be sent as the recipient's reaction.
+      if (!stillRecording()) {
+        setInterruptedBeforeReveal(true);
+        return;
+      }
       setReactionId(res.data.reactionId);
     } catch (error) {
+      if (!stillRecording()) {
+        setConsent(false);
+        setCameraReady(false);
+        setPreviewEnabled(false);
+      }
       if (handleRateLimit(error)) return;
       const response = isAxiosError(error) ? error.response : undefined;
       const detail = String(response?.data?.error ?? '');
@@ -242,11 +277,20 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
         setSessionError('We couldn’t start your reaction. Check your connection and try again.');
       }
     } finally {
+      initInFlight.current = false;
       startInFlight.current = false;
       setIsStarting(false);
     }
   };
 
+  if (interruptedBeforeReveal) {
+    return (
+      <RecipientError
+        title="Recording interrupted"
+        description="The recording stopped before the message opened. No video was sent. Please ask the sender for a new link."
+      />
+    );
+  }
   if (alreadyStarted) {
     return (
       <RecipientError
@@ -363,6 +407,11 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
             </div>
           )}
 
+      {recording?.interrupted && (
+        <p role="status" className="mt-4 text-sm">
+          Recording stopped early. Your reaction contains only the part captured before the interruption.
+        </p>
+      )}
       {recording && (
         <ReactionReview
           recording={recording.blob}
@@ -439,7 +488,8 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
               >
                 {previewEnabled ? (
                   <>
-                    After a {COUNTDOWN_SECONDS}-second countdown, we’ll record {duration} seconds of
+                    During the {COUNTDOWN_SECONDS}-second countdown we’ll check a one-second clip
+                    on this device and discard it. Then we’ll record {duration} seconds of
                     video and audio and automatically send it to {senderName}.
                   </>
                 ) : (
@@ -463,12 +513,14 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
               onRecordingComplete={handleReactionComplete}
               maxDuration={duration * 1000}
               countdownDuration={COUNTDOWN_SECONDS}
-              triggerCountdownSignal={!!reactionId}
-              onCountdownComplete={revealMessage}
+              triggerCountdownSignal={isStarting || !!reactionId}
+              committed={!!reactionId}
+              onRecordingStarted={claimReaction}
+              onPreparationFailed={preparationFailed}
               onRecordingStatusChange={setIsWebcamRecording}
               onReadyChange={setCameraReady}
               onCancel={
-                !reactionId
+                !reactionId && !isStarting
                   ? () => {
                       setCameraReady(false);
                       setConsent(false);
@@ -494,13 +546,18 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
               {mediaError && renderMediaError()}
               {!previewEnabled ? (
                 <>
+                  {sessionError && (
+                    <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
+                      {sessionError}
+                    </p>
+                  )}
                   <Button
                     className="mt-6"
                     size="lg"
                     aria-describedby="recording-info preview-info"
                     fullWidth
                     leftIcon={<Video size={20} />}
-                    onClick={() => setPreviewEnabled(true)}
+                    onClick={() => { setSessionError(null); setPreviewEnabled(true); }}
                   >
                     Enable camera and mic
                   </Button>

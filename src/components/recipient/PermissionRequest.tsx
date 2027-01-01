@@ -14,7 +14,8 @@ const PermissionRequest = ({ onRetry, onCancel }: PermissionRequestProps) => (
       </h2>
       <p className="mt-2 text-pretty text-neutral-600 dark:text-neutral-300">
         Allow both in your browser’s site permissions and your device settings. Close any other app
-        using your camera, then try again.
+        using your camera, then try again. If you opened this in an app, try Safari on iPhone or
+        Chrome on Android.
       </p>
     </div>
     <div className="mt-4 flex flex-wrap justify-center gap-2">

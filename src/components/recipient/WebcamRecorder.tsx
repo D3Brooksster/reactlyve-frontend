@@ -8,13 +8,16 @@ import useMediaRecorder from '../../hooks/useMediaRecorder';
 import Button from '../common/Button';
 import PermissionRequest from './PermissionRequest';
 import { supportsMediaRecording } from '../../utils/validators';
+import { checkRecording, liveInputs } from './recordingCheck';
 
 interface WebcamRecorderProps {
-  onRecordingComplete: (blob: Blob) => void;
+  onRecordingComplete: (blob: Blob, interrupted: boolean) => void;
   onCancel?: () => void;
   maxDuration?: number;
   countdownDuration?: number;
-  onCountdownComplete?: () => void;
+  onRecordingStarted?: (stillRecording: () => boolean) => void;
+  onPreparationFailed?: () => void;
+  committed: boolean;
   triggerCountdownSignal?: boolean;
   onRecordingStatusChange?: (isRecording: boolean) => void;
   onReadyChange?: (isReady: boolean) => void;
@@ -29,7 +32,9 @@ const WebcamRecorder = ({
   onCancel,
   maxDuration = 15000,
   countdownDuration = 5,
-  onCountdownComplete,
+  onRecordingStarted,
+  onPreparationFailed,
+  committed,
   triggerCountdownSignal,
   onRecordingStatusChange,
   onReadyChange,
@@ -38,6 +43,12 @@ const WebcamRecorder = ({
   const [isCompressing, setIsCompressing] = useState(false);
   const [compressionProgress, setCompressionProgress] = useState(0);
   const [countdown, setCountdown] = useState(countdownDuration);
+  const [checked, setChecked] = useState<MediaRecorderOptions | null>(null);
+  const started = useRef(false);
+  const claiming = useRef(false);
+  const cutShort = useRef(false);
+  const onStart = useRef(onRecordingStarted);
+  useEffect(() => { onStart.current = onRecordingStarted; }, [onRecordingStarted]);
   const [webcamInitialized, setWebcamInitialized] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -54,11 +65,13 @@ const WebcamRecorder = ({
     status: recordingStatus,
     recordedBlob,
     startRecording,
+    stopRecording,
+    clearRecording,
     error: recordingError,
     duration: recorderDuration,
   } = useMediaRecorder({ stream, maxDuration });
   const isRecording = recordingStatus === 'recording';
-  const recordingCompleted = recordingStatus === 'stopped' && !!recordedBlob;
+  const recordingCompleted = committed && recordingStatus === 'stopped' && !!recordedBlob;
   const showCountdown = webcamInitialized && triggerCountdownSignal && countdown > 0;
 
   // Mount only after the recipient asks for a preview. Defer
@@ -86,39 +99,95 @@ const WebcamRecorder = ({
   }, [stream, showPreview, videoRef, isRecording]);
 
   useEffect(() => {
-    onReadyChange?.(webcamInitialized && !!stream);
-  }, [webcamInitialized, stream, onReadyChange]);
+    if (!stream || !webcamInitialized || (committed && !isRecording)) {
+      onReadyChange?.(false);
+      return;
+    }
+    const tracks = stream.getTracks();
+    const interrupted = (event?: Event) => {
+      if (event?.type !== 'pagehide' && liveInputs(stream) && !document.hidden) return;
+      if (!claiming.current && !committed) return onPreparationFailed?.();
+      // A mobile browser can suspend duration timers while the page is hidden.
+      // Stop now and let the recorder flush the original take, never restart.
+      if (cutShort.current) return;
+      cutShort.current = true;
+      stopRecording();
+      stopWebcam();
+    };
+    onReadyChange?.(!committed && liveInputs(stream));
+    interrupted();
+    for (const track of tracks) {
+      track.addEventListener('ended', interrupted);
+      track.addEventListener('mute', interrupted);
+    }
+    document.addEventListener('visibilitychange', interrupted);
+    window.addEventListener('pagehide', interrupted);
+    return () => {
+      for (const track of tracks) {
+        track.removeEventListener('ended', interrupted);
+        track.removeEventListener('mute', interrupted);
+      }
+      document.removeEventListener('visibilitychange', interrupted);
+      window.removeEventListener('pagehide', interrupted);
+    };
+  }, [webcamInitialized, stream, onReadyChange, onPreparationFailed, committed, isRecording, stopRecording, stopWebcam]);
+
+  useEffect(() => {
+    if (!triggerCountdownSignal) {
+      if (started.current) clearRecording();
+      started.current = false;
+      claiming.current = false;
+      cutShort.current = false;
+      setCountdown(countdownDuration);
+      setChecked(null);
+      return;
+    }
+    if (!stream || committed) return;
+    const controller = new AbortController();
+    void checkRecording(stream, controller.signal).then(options => {
+      if (!controller.signal.aborted) setChecked(options);
+    }, () => {
+      if (!controller.signal.aborted) onPreparationFailed?.();
+    });
+    return () => controller.abort();
+  }, [triggerCountdownSignal, stream, committed, countdownDuration, onPreparationFailed, clearRecording]);
 
   useEffect(() => {
     if (showCountdown) containerRef.current?.scrollIntoView({ block: 'center' });
   }, [showCountdown]);
 
   useEffect(() => {
-    if (!showCountdown || !stream) return;
-    const timer = window.setTimeout(() => {
-      setCountdown(countdown - 1);
-      if (countdown === 1) startRecording();
-    }, 1000);
+    if (!showCountdown) return;
+    const timer = window.setTimeout(() => setCountdown(countdown - 1), 1000);
     return () => window.clearTimeout(timer);
-  }, [showCountdown, countdown, stream, startRecording]);
+  }, [showCountdown, countdown]);
+
+  useEffect(() => {
+    if (!triggerCountdownSignal || countdown || !checked || !stream || started.current) return;
+    if (!liveInputs(stream) || document.hidden) return onPreparationFailed?.();
+    started.current = true;
+    startRecording(checked, stillRecording => {
+      if (!liveInputs(stream) || document.hidden) return onPreparationFailed?.();
+      claiming.current = true;
+      onStart.current?.(() => !cutShort.current && !document.hidden && liveInputs(stream) && stillRecording());
+    });
+  }, [triggerCountdownSignal, countdown, checked, stream, startRecording, onPreparationFailed]);
 
   useEffect(() => {
     onRecordingStatusChange?.(isRecording);
   }, [isRecording, onRecordingStatusChange]);
 
   useEffect(() => {
-    if (isRecording) onCountdownComplete?.();
-  }, [isRecording, onCountdownComplete]);
-
-  useEffect(() => {
-    if (recordingError && stream) stopWebcam();
-  }, [recordingError, stream, stopWebcam]);
+    if (!recordingError) return;
+    if (!claiming.current && !committed) onPreparationFailed?.();
+    if (stream) stopWebcam();
+  }, [recordingError, stream, stopWebcam, committed, onPreparationFailed]);
 
   useEffect(() => {
     if (!recordingCompleted || !recordedBlob) return;
     stopWebcam();
     if (recordedBlob.size <= COMPRESSION_THRESHOLD_BYTES) {
-      onRecordingComplete(recordedBlob);
+      onRecordingComplete(recordedBlob, cutShort.current);
       return;
     }
 
@@ -135,7 +204,7 @@ const WebcamRecorder = ({
       if (!active) return;
       cleanup();
       setIsCompressing(false);
-      onRecordingComplete(blob);
+      onRecordingComplete(blob, cutShort.current);
     };
     const timer = window.setTimeout(() => finish(recordedBlob), COMPRESSION_TIMEOUT_MS);
     const compress = async () => {
@@ -190,7 +259,9 @@ const WebcamRecorder = ({
         <p>
           {!supported
             ? 'This browser can’t record video. Open the link in another browser or on another device.'
-            : 'Recording failed. This reaction can’t be recorded again. Please contact the sender.'}
+            : committed
+              ? 'Recording failed. This reaction can’t be recorded again. Please contact the sender.'
+              : 'Recording failed. Checking the link…'}
         </p>
         {onCancel && (
           <Button className="mt-3" variant="outline" onClick={onCancel}>
@@ -238,7 +309,9 @@ const WebcamRecorder = ({
               aria-atomic="true"
               className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/45 text-white"
             >
-              <span className="text-sm font-semibold">Recording starts in</span>
+              <span className="text-sm font-semibold">
+                {checked ? 'Recording starts in' : 'Checking camera and mic…'}
+              </span>
               <span className="text-6xl font-bold tabular-nums">{countdown}</span>
             </div>
           ) : (
@@ -247,7 +320,7 @@ const WebcamRecorder = ({
                 role="status"
                 className="absolute bottom-3 left-3 rounded-full bg-black/70 px-3 py-1 text-xs font-medium text-white"
               >
-                Preview only
+                {triggerCountdownSignal ? 'Starting recording…' : 'Preview only'}
               </span>
             )
           )}
