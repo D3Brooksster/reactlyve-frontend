@@ -13,9 +13,10 @@ function valid(data: EmailPreferences) {
 
 export default function ContactPreferences({ afterCreation = false }: { afterCreation?: boolean }) {
   const [settings, setSettings] = useState<EmailPreferences | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<
-    'idle' | 'saving' | 'saved' | 'error' | 'stopping' | 'stopError'
-  >('idle');
+    'loading' | 'loadError' | 'idle' | 'saving' | 'saved' | 'error' | 'stopping' | 'stopError'
+  >('loading');
   const description = useId();
   const stopDescription = useId();
   const busy = status === 'saving' || status === 'stopping';
@@ -25,13 +26,19 @@ export default function ContactPreferences({ afterCreation = false }: { afterCre
     void profileApi
       .getEmailPreferences(controller.signal)
       .then(({ data }) => {
-        if (!controller.signal.aborted && valid(data)) setSettings(data);
+        if (controller.signal.aborted) return;
+        if (!valid(data)) {
+          setStatus('loadError');
+          return;
+        }
+        setSettings(data);
+        setStatus('idle');
       })
       .catch(() => {
-        // An unavailable notification service must never block sharing or profile access.
+        if (!controller.signal.aborted) setStatus('loadError');
       });
     return () => controller.abort();
-  }, []);
+  }, [attempt]);
 
   async function save(checked: boolean) {
     setStatus('saving');
@@ -106,10 +113,28 @@ export default function ContactPreferences({ afterCreation = false }: { afterCre
         </p>
       )}
       <p className={settings?.available ? 'ml-8' : ''} role="status">
+        {status === 'loading' && 'Loading email settings…'}
         {status === 'saving' && 'Saving…'}
         {status === 'saved' &&
           (settings?.reactionReady ? 'Reaction emails are on.' : 'Reaction emails are off.')}
       </p>
+      {status === 'loadError' && (
+        <div>
+          <p role="alert" className="text-red-700 dark:text-red-300">
+            We couldn’t load your reaction alerts or marketing email settings.
+          </p>
+          <button
+            type="button"
+            className="min-h-11 font-semibold underline underline-offset-2"
+            onClick={() => {
+              setStatus('loading');
+              setAttempt(value => value + 1);
+            }}
+          >
+            Retry loading email settings
+          </button>
+        </div>
+      )}
       {status === 'error' && (
         <p role="alert" className="mt-1 text-red-700 dark:text-red-300">
           We couldn’t confirm your change. Please try again.

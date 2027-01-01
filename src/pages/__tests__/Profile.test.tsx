@@ -200,6 +200,7 @@ it('allows withdrawal but never a new subscription while notifications are pause
   });
   (profileApi.setReactionEmail as jest.Mock).mockResolvedValueOnce({ data: paused });
   await openProfile();
+  expect(screen.queryByRole('alert')).toBeNull();
   const withdraw = screen.getByRole('button', { name: 'Turn off reaction emails' });
   expect(screen.queryByRole('checkbox', reactionLabel)).toBeNull();
   await toggleSetting(withdraw);
@@ -209,14 +210,28 @@ it('allows withdrawal but never a new subscription while notifications are pause
   expect(screen.queryByRole('checkbox', reactionLabel)).toBeNull();
 });
 
-it.each([
-  { ...emailSettings, available: false },
-  { ...emailSettings, reactionReady: 'false' },
-  null,
-])('keeps the contact centre accessible when alerts cannot be offered (%j)', async data => {
-  (profileApi.getEmailPreferences as jest.Mock).mockResolvedValue({ data });
-  await openProfile();
-  expect(screen.getByRole('link', { name: /manage contact preferences/i })).toBeVisible();
-  expect(screen.queryByRole('checkbox', reactionLabel)).toBeNull();
-  expect(profileApi.setReactionEmail).not.toHaveBeenCalled();
-});
+it.each(['offline', 'malformed', 'missing'])(
+  'keeps the contact centre available and restores withdrawal controls on retry (%s)',
+  async failure => {
+    const load = profileApi.getEmailPreferences as jest.Mock;
+    if (failure === 'offline') load.mockRejectedValueOnce(new Error('offline'));
+    else {
+      const data = failure === 'missing' ? null : { ...emailSettings, reactionReady: 'false' };
+      load.mockResolvedValueOnce({ data });
+    }
+    load.mockResolvedValueOnce({ data: { ...emailSettings, reactionReady: true } });
+    await openProfile();
+    expect(screen.getByRole('alert')).toHaveTextContent(/couldn’t load.*email settings/i);
+    expect(screen.getByRole('link', { name: /manage contact preferences/i })).toBeVisible();
+    expect(screen.queryByRole('checkbox', reactionLabel)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Stop all marketing emails' })).toBeNull();
+
+    await toggleSetting(screen.getByRole('button', { name: 'Retry loading email settings' }));
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('checkbox', reactionLabel)).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Stop all marketing emails' })).toBeEnabled();
+    expect(profileApi.setReactionEmail).not.toHaveBeenCalled();
+    expect(profileApi.stopMarketingEmails).not.toHaveBeenCalled();
+  }
+);

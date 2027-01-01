@@ -1,5 +1,7 @@
 module.exports = {
   preset: 'ts-jest',
+  // Server tests under scripts/ use node:test via npm run test:routing.
+  roots: ['<rootDir>/src'],
   testEnvironment: '<rootDir>/jest.environment.cjs',
   // Allow for cold jsdom startup and first-render work on slower CI runners.
   testTimeout: 20_000,

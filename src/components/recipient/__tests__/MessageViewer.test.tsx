@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider, Route, Routes } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import api, { reactionsApi } from '../../../services/api';
+import api, { reactionsApi, repliesApi } from '../../../services/api';
 import View from '../../../pages/View';
 import { ThemeProvider } from '../../../context/ThemeContext';
 import { cleanReactionSessions } from '../reactionSessions';
@@ -10,6 +10,7 @@ jest.mock('../../../services/api', () => ({
   __esModule: true,
   default: { get: jest.fn(), post: jest.fn() },
   reactionsApi: { init: jest.fn(), uploadVideoToReaction: jest.fn() },
+  repliesApi: { sendText: jest.fn() },
 }));
 jest.mock('react-hot-toast', () => ({ success: jest.fn(), error: jest.fn() }));
 jest.mock('../../../utils/mediaHelpers', () => ({ getTransformedCloudinaryUrl: (url: string) => url }));
@@ -93,6 +94,25 @@ afterEach(() => {
   if (revokeURL) Object.defineProperty(URL, 'revokeObjectURL', revokeURL);
   else Reflect.deleteProperty(URL, 'revokeObjectURL');
   jest.restoreAllMocks();
+});
+
+it('keeps an unsent reply available for retry without logging its request', async () => {
+  const text = 'A private test reply';
+  (reactionsApi.uploadVideoToReaction as jest.Mock).mockResolvedValueOnce({ data: { success: true } });
+  (repliesApi.sendText as jest.Mock).mockRejectedValueOnce({
+    config: { data: JSON.stringify({ text }) },
+  });
+  await openMessage();
+  await finishRecording();
+  const reply = screen.getByRole('textbox', { name: /reply to/i });
+  fireEvent.change(reply, { target: { value: text } });
+  const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send reply' })); });
+  expect(repliesApi.sendText).toHaveBeenCalledWith('rx', text);
+  expect(screen.getByRole('alert')).toHaveTextContent('Failed to send reply. Please try again.');
+  expect(reply).toHaveValue(text);
+  expect(reply).toBeEnabled();
+  expect(log).not.toHaveBeenCalled();
 });
 
 it('keeps cookie choices and policy receipts separate from camera access, sending and retry', async () => {

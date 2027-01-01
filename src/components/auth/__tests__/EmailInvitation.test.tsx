@@ -96,6 +96,11 @@ it('checks the signed-in free Google account after policy review, keeping the in
   expect(choice).not.toBeChecked();
   expect(choice).toHaveAccessibleDescription(/a week after you receive your first video reaction/i);
   expect(choice).toHaveAccessibleDescription(/expires after 90 days/i);
+  expect(choice).toHaveAccessibleDescription(/Brevo.*may record image loads and link clicks/i);
+  expect(screen.getByRole('link', { name: /how email measurement works/i })).toHaveAttribute(
+    'href',
+    '/cookie-policy'
+  );
   expect(screen.getByRole('button', { name: 'Save my choice' })).toBeDisabled();
   expect(screen.getByRole('link', { name: /privacy notice/i })).toHaveAttribute(
     'href',

@@ -147,7 +147,10 @@ export function AgreementForm({
           return;
         }
         if (!validDetails(data, mode)) throw new Error();
-        if (!controller.signal.aborted) setDetails(data);
+        // A reload can change the version or email disclosure for the same policy kind.
+        setChecked([]);
+        setPreferences(undefined);
+        setDetails(data);
       } catch {
         if (!controller.signal.aborted)
           setError('We couldn’t load the current policies. Please try again.');

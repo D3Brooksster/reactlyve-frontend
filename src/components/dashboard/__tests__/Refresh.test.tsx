@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import toast from 'react-hot-toast';
 import api, { messageLinksApi, messagesApi, reactionsApi } from '../../../services/api';
 import Dashboard from '../../../pages/Dashboard';
 import Message from '../../../pages/Message';
@@ -9,10 +10,11 @@ import Reaction from '../../../pages/Reaction';
 jest.mock('../../../services/api', () => ({
   __esModule: true,
   default: { get: jest.fn() },
-  messagesApi: { getById: jest.fn() },
+  messagesApi: { getById: jest.fn(), updateMessageDetails: jest.fn() },
   reactionsApi: { getById: jest.fn() },
   messageLinksApi: { list: jest.fn(), create: jest.fn(), delete: jest.fn() },
 }));
+jest.mock('react-hot-toast', () => ({ success: jest.fn(), error: jest.fn() }));
 jest.mock('../../../utils/mediaHelpers', () => ({
   getTransformedCloudinaryUrl: (url: string) => url,
 }));
@@ -20,8 +22,9 @@ jest.mock('../../constants/apiRoutes', () => ({ MESSAGE_ROUTES: { GET_ALL: '/mes
 jest.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'sam' } }) }));
 jest.mock('../../../layouts/DashboardLayout', () => ({ children }: { children: ReactNode }) => children);
 jest.mock('../../common/Modal', () =>
-  ({ isOpen, children, onClose }: { isOpen: boolean; children: ReactNode; onClose: () => void }) =>
-    isOpen ? <div role="dialog"><button onClick={onClose}>Close</button>{children}</div> : null
+  ({ isOpen, children, footer, onClose }: {
+    isOpen: boolean; children: ReactNode; footer?: ReactNode; onClose: () => void;
+  }) => isOpen ? <div role="dialog"><button onClick={onClose}>Close</button>{children}{footer}</div> : null
 );
 
 const message = {
@@ -83,6 +86,29 @@ it.each(['/message/a', '/reaction/a'])('keeps the player mounted during a refres
   fireEvent.click(refresh);
   await screen.findByRole('alert');
   expect(video).not.toBeInTheDocument();
+});
+
+it('reports a failed passcode update without logging the request', async () => {
+  const passcode = 'private-test-passcode';
+  (messagesApi.getById as jest.Mock).mockResolvedValueOnce({ data: message });
+  (messageLinksApi.list as jest.Mock).mockResolvedValueOnce({ data: links });
+  (messagesApi.updateMessageDetails as jest.Mock).mockRejectedValueOnce({
+    config: { data: JSON.stringify({ passcode }) },
+  });
+  page('/message/a');
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit passcode' }));
+  const input = screen.getByRole('textbox', { name: 'Passcode' });
+  fireEvent.change(input, { target: { value: passcode } });
+  const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    await act(async () => { fireEvent.click(screen.getByText('Save passcode')); });
+    expect(messagesApi.updateMessageDetails).toHaveBeenCalledWith('a', { passcode });
+    expect(toast.error).toHaveBeenCalledWith('Failed to update passcode');
+    expect(input).toBeEnabled();
+    expect(log).not.toHaveBeenCalled();
+  } finally {
+    log.mockRestore();
+  }
 });
 
 it('shares the pending list, updates stats after a write and resets on navigation', async () => {

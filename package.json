@@ -13,7 +13,7 @@
     "preview": "vite preview",
     "format": "prettier --write 'src/**/*.{ts,tsx,css,json}'",
     "start": "node scripts/server.mjs",
-    "test:routing": "node --test scripts/check-routing.mjs",
+    "test:routing": "node --test scripts/check-routing.mjs scripts/email-privacy.test.mjs",
     "test": "jest"
   },
   "dependencies": {

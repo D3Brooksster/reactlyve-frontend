@@ -144,9 +144,8 @@ function MessageDetails({ id }: { id: string }) {
       );
       toast.success('Passcode updated');
       handleClosePasscodeModal();
-    } catch (err) {
+    } catch {
       toast.error('Failed to update passcode');
-      console.error('Error updating passcode:', err);
     } finally {
       setIsUpdatingPasscode(false);
     }
@@ -191,9 +190,8 @@ function MessageDetails({ id }: { id: string }) {
       );
       toast.success('Reaction length updated');
       handleCloseReactionLengthModal();
-    } catch (err) {
+    } catch {
       toast.error('Failed to update reaction length');
-      console.error('Error updating reaction length:', err);
     } finally {
       setIsUpdatingReactionLength(false);
     }
@@ -206,9 +204,8 @@ function MessageDetails({ id }: { id: string }) {
       await messagesApi.delete(id);
       toast.success('Message deleted successfully');
       navigate('/dashboard');
-    } catch (err) {
+    } catch {
       toast.error('Failed to delete message. Please try again');
-      console.error('Error deleting message:', err);
     } finally {
       setIsDeleting(false);
       setShowDeleteConfirmModal(false);
@@ -226,9 +223,8 @@ function MessageDetails({ id }: { id: string }) {
       });
       setRefresh(value => value + 1);
       toast.success('Reaction deleted successfully');
-    } catch (err) {
+    } catch {
       toast.error('Failed to delete reaction. Please try again');
-      console.error('Error deleting reaction:', err);
     } finally {
       setIsDeletingReaction(false);
       setShowDeleteReactionModal(false);
@@ -249,9 +245,8 @@ function MessageDetails({ id }: { id: string }) {
       setMessage(previous => previous && { ...previous, reactions: [] });
       setRefresh(value => value + 1);
       toast.success('All reactions for this message deleted successfully');
-    } catch (err) {
+    } catch {
       toast.error('Failed to delete all reactions. Please try again');
-      console.error('Error deleting all reactions:', err);
     } finally {
       setIsDeletingAllReactions(false);
       setShowDeleteAllReactionsModal(false);

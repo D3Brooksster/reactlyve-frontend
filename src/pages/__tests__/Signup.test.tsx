@@ -105,6 +105,36 @@ it('shows only the outstanding version to an existing account and refreshes afte
   );
 });
 
+it('requires a fresh agreement when policies reload after a failed profile refresh', async () => {
+  const onReviewed = jest.fn().mockResolvedValue(false);
+  const updated = { kind: 'terms', version: 5, emailRequired: true };
+  request
+    .mockResolvedValueOnce(response(200, { challenge, policies: [policies[0]] }))
+    .mockResolvedValueOnce(response(200, { success: true }))
+    .mockResolvedValueOnce(response(200, { challenge: 'next-challenge', policies: [updated] }));
+  await openSignup(onReviewed);
+  const first = screen.getByRole('checkbox');
+  expect(first).toHaveAccessibleDescription(/random reference/);
+  fireEvent.click(first);
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Accept and continue' }));
+  });
+  expect(onReviewed).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Reload policies' }));
+  });
+
+  const refreshed = screen.getByRole('checkbox');
+  expect(screen.getByRole('link', { name: /version 5/i })).toHaveAttribute('href', '/terms?v=5');
+  expect(refreshed).toHaveAccessibleDescription(/send your account email address to AcceptThis/);
+  expect(refreshed).not.toBeChecked();
+  const submit = screen.getByRole('button', { name: 'Accept and continue' });
+  expect(submit).toBeDisabled();
+  fireEvent.click(refreshed);
+  expect(submit).toBeEnabled();
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
 it('rechecks the account without submitting another receipt after agreement elsewhere', async () => {
   const onReviewed = jest.fn().mockResolvedValue(true);
   request.mockResolvedValueOnce(response(200, { policies: [] }));

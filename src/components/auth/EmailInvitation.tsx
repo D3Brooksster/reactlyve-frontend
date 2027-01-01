@@ -261,6 +261,7 @@ export default function EmailInvitation() {
             >
               Privacy Notice (version {form.privacy})
             </a>
+            <EmailMeasurement />
           </p>
         </>
       )}

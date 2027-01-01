@@ -184,8 +184,7 @@ const MessageViewer = ({ message, linkId, passcode }: MessageViewerProps) => {
       await repliesApi.sendText(reactionId, text);
       setReplyText('');
       toast.success('Reply sent successfully');
-    } catch (error) {
-      console.error('Reply error:', error);
+    } catch {
       setReplyError('Failed to send reply. Please try again.');
     } finally {
       setIsSendingReply(false);
