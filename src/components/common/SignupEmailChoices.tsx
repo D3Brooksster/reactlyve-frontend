@@ -1,4 +1,5 @@
 import { type Dispatch, useEffect, useState } from 'react';
+import EmailMeasurement from './EmailMeasurement';
 import { policyPath } from '../../utils/policyLinks';
 import {
   loadPreferences,
@@ -95,6 +96,7 @@ export default function SignupEmailChoices({ disabled, selection, onChange }: Pr
         >
           Privacy Notice (version {privacy})
         </a>
+        <EmailMeasurement />
       </p>
     </fieldset>
   );

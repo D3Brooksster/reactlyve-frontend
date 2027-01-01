@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react';
+import EmailMeasurement from './EmailMeasurement';
 import { type EmailPreferences, profileApi } from '../../services/api';
 import { ACCEPTTHIS_PREFERENCES_URL } from '../constants/acceptThis';
 
@@ -87,6 +88,7 @@ export default function ContactPreferences({ afterCreation = false }: { afterCre
             {afterCreation
               ? 'Change this in your profile at any time.'
               : 'This is separate from marketing emails.'}
+            <EmailMeasurement />
           </p>
         </>
       )}
@@ -120,6 +122,7 @@ export default function ContactPreferences({ afterCreation = false }: { afterCre
             Review your choices for news, product updates and personalised reminders in AcceptThis.
             When the form or Privacy Notice changes, earlier permissions pause until you choose again.
             Use your account email to verify your choices.
+            {!settings?.available && <EmailMeasurement />}
           </p>
           <a
             className="mt-2 inline-block font-semibold underline underline-offset-2"

@@ -151,6 +151,8 @@ it('focuses a direct privacy request and offers both actions before the article 
   expect(screen.getByRole('link', { name: /AcceptThis preference centre/i })).toHaveFocus();
   await user.tab();
   expect(screen.getByRole('link', { name: 'support@reactlyve.com' })).toHaveFocus();
+  await user.tab();
+  expect(screen.getByRole('link', { name: /How email measurement works/i })).toHaveFocus();
   expect(screen.getByRole('status')).toBeVisible();
 });
 

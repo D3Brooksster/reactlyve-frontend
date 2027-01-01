@@ -1,12 +1,18 @@
 export type EmailKind = 'reaction_ready' | 'getting_started' | 'next_surprise';
+export type EmailStatus = 'on' | 'pending' | 'off' | 'blocked' | 'unknown';
 
 export type EmailAccount = {
   id: string;
+  name: string | null;
+  email: string | null;
+  status: EmailStatus;
+  consent: 'verified' | 'none' | 'unknown';
+  grantedAt: number | null;
   alertSince: string | null;
   invitation:
     'offered' | 'dismissed' | 'checking' | 'confirmed' | 'unchanged' | 'unavailable' | null;
   decidedAt: string | null;
-  restriction: 'marketing' | 'all' | 'blocked' | 'unavailable' | null;
+  restriction: 'marketing' | 'all' | 'blocked' | 'provider' | 'unavailable' | null;
   stoppedAt: string | null;
   sent: number;
   failures: number;
@@ -35,8 +41,11 @@ export type EmailReport = {
     rejected: number;
     uncertain: number;
   }[];
-  unsubscribes: { marketing: number; alerts: number };
-  accounts: EmailAccount[];
+  unsubscribes: { marketing: number; alerts: number; total: number | null };
+  total: number;
+  alerts: number;
+  statuses: Record<EmailStatus, number>;
+  limited: boolean;
   provider: {
     sender: string;
     asOf: string;
@@ -46,14 +55,16 @@ export type EmailReport = {
   } | null;
 };
 
-export type ConsentReport = {
-  asOf: string;
+export type EmailSearch = {
+  query: string;
+  status: EmailStatus | 'all';
+  page: number;
+};
+
+export type EmailSearchResult = {
+  accounts: EmailAccount[];
+  total: number;
+  page: number;
+  pageSize: number;
   limited: boolean;
-  decisions: Record<
-    string,
-    {
-      consent: 'verified' | 'none' | 'unknown';
-      grantedAt: number | null;
-    }
-  >;
 };

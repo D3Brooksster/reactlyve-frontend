@@ -78,6 +78,8 @@ const AdminPortalPage: React.FC = () => {
   const [isUpdatingModeration, setIsUpdatingModeration] = useState(false);
 
   useEffect(() => {
+    if (showEmail) return;
+    let active = true;
     const fetchUsers = async () => {
       try {
         setIsLoading(true);
@@ -86,6 +88,7 @@ const AdminPortalPage: React.FC = () => {
           adminApi.getUsers(),
           adminApi.getModerationSummary(),
         ]);
+        if (!active) return;
         const fetchedUsers = usersRes.data.users || usersRes.data;
         const normalized = fetchedUsers.map(normalizeUser);
         const countsData = countsRes.data || {};
@@ -118,15 +121,20 @@ const AdminPortalPage: React.FC = () => {
         }));
         setUsers(withCounts);
       } catch {
+        if (!active) return;
         setError('Failed to fetch users. Please try again later.');
         toast.error('Failed to fetch users');
       } finally {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       }
     };
 
     fetchUsers();
-  }, []);
+    return () => {
+      active = false;
+      setUsers([]);
+    };
+  }, [showEmail]);
 
   const updatePlanUser = (updated: User) => {
     if (updated.id === currentUser?.id) void refreshProfile();
@@ -274,7 +282,7 @@ const AdminPortalPage: React.FC = () => {
     }
   };
 
-  if (isLoading) {
+  if (!showEmail && isLoading) {
     return (
       <DashboardLayout>
         <div className="flex justify-center items-center min-h-[calc(100vh-200px)]">
@@ -286,7 +294,7 @@ const AdminPortalPage: React.FC = () => {
     );
   }
 
-  if (error) {
+  if (!showEmail && error) {
     return (
       <DashboardLayout>
         <div role="alert" className="text-center text-red-700 dark:text-red-300 p-4">
@@ -338,7 +346,7 @@ const AdminPortalPage: React.FC = () => {
     return (
       <DashboardLayout>
         {navigation}
-        <EmailCommunications users={users} />
+        <EmailCommunications key={currentUser?.id} />
       </DashboardLayout>
     );
   }

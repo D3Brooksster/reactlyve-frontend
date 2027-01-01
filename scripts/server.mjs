@@ -65,6 +65,22 @@ export function createSite(config, send = fetch) {
     if (req.url.startsWith('/.well-known/acceptthis/') || !['GET', 'HEAD'].includes(req.method)) {
       return res.writeHead(404, { 'Cache-Control': 'no-store' }).end();
     }
+    // Discard Brevo visitor identifiers before the app or any embed loads.
+    // Only our fixed email destinations can be the target of the redirect.
+    // The first request has already reached the network and hosting provider.
+    const path = req.url.split('?', 1)[0];
+    if (path === '/create' || path === '/dashboard') {
+      const url = new URL(req.url, 'https://reactlyve.com');
+      if (url.searchParams.has('_se') || url.searchParams.has('_sc')) {
+        url.searchParams.delete('_se');
+        url.searchParams.delete('_sc');
+        return res.writeHead(302, {
+          Location: path + url.search,
+          'Cache-Control': 'private, no-store',
+          'Referrer-Policy': 'no-referrer',
+        }).end();
+      }
+    }
     compress(req, res, () => serve(req, res, options).catch(() => {
       if (res.headersSent) return res.destroy();
       res.writeHead(500).end();

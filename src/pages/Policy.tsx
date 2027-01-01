@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { ExternalLink } from 'lucide-react';
 import Button from '../components/common/Button';
 import PolicyNavigation from '../components/common/PolicyNavigation';
+import EmailMeasurement from '../components/common/EmailMeasurement';
 import { ACCEPTTHIS_PREFERENCES_URL } from '../components/constants/acceptThis';
 import MainLayout from '../layouts/MainLayout';
 import {
@@ -99,6 +100,7 @@ function PolicyArticle({
               <span className="sr-only"> (opens in a new tab)</span>
             </a>{' '}
             or email <a href="mailto:support@reactlyve.com">support@reactlyve.com</a>.
+            <EmailMeasurement />
           </aside>
         )}
       </header>

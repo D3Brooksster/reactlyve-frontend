@@ -2,7 +2,7 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import { GENERAL_ERRORS } from '../components/constants/errorMessages';
 import type { PlanId, User } from '../types/user';
-import type { EmailReport, ConsentReport } from '../types/emailReport';
+import type { EmailReport, EmailSearch, EmailSearchResult } from '../types/emailReport';
 import { API_BASE_URL, REPLY_ROUTES, AUTH_ROUTES } from '../components/constants/apiRoutes';
 
 const emailPreferencesPath = '/auth/email-preferences';
@@ -199,13 +199,12 @@ interface UpdateUserModerationPayload {
 // (e.g., user.googleId, user.createdAt)
 export const adminApi = {
   getEmailReport: (signal: AbortSignal) =>
-    api.get<EmailReport>('/admin/email-communications', { signal, timeout: 15000 }),
-  getEmailConsent: (ids: string[], signal: AbortSignal) =>
-    api.post<ConsentReport>(
-      '/admin/email-communications/consent',
-      { ids },
-      { signal, timeout: 20000 }
-    ),
+    api.get<EmailReport>('/admin/email-communications/overview', { signal, timeout: 30000 }),
+  searchEmailAccounts: (search: EmailSearch, signal: AbortSignal) =>
+    api.post<EmailSearchResult>('/admin/email-communications/search', search, {
+      signal,
+      timeout: 30000,
+    }),
   getUsers: () => api.get('/admin/users'),
   updateUserRole: (userId: string, role: User['role']) =>
     api.put(`/admin/users/${userId}/role`, { role }),

@@ -1,21 +1,48 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Bell, CheckCircle2, MailMinus, RefreshCw, Search, Send } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  MailMinus,
+  RefreshCw,
+  Search,
+  Send,
+  ShieldCheck,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { adminApi } from '../../services/api';
-import type { ConsentReport, EmailAccount, EmailKind, EmailReport } from '../../types/emailReport';
-import type { User } from '../../types/user';
+import type {
+  EmailAccount,
+  EmailKind,
+  EmailReport,
+  EmailSearchResult,
+  EmailStatus,
+} from '../../types/emailReport';
 import Button from '../common/Button';
-import Input from '../common/Input';
 
-const muted = 'text-sm text-neutral-600 dark:text-neutral-300';
 const panel =
   'rounded-2xl border border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-850';
-const label = 'text-xs font-semibold text-neutral-600 dark:text-neutral-300';
-const divider = 'border-t border-neutral-200 dark:border-neutral-700';
+const rule = 'border-t border-neutral-200 dark:border-neutral-700';
+const muted = 'text-neutral-600 dark:text-neutral-300';
+const positive = 'text-emerald-700 dark:text-emerald-300';
+const amber = 'text-amber-800 dark:text-amber-300';
+const accent = 'text-primary-700 dark:text-primary-300';
+const toggle =
+  'flex cursor-pointer list-none items-center gap-2 rounded-xl px-3.5 py-3.5 marker:hidden sm:px-4 [&::-webkit-details-marker]:hidden';
 const kinds: Record<EmailKind, string> = {
   reaction_ready: 'Reaction ready',
   getting_started: 'First surprise',
   next_surprise: 'Next surprise',
 };
+const emailKinds = Object.keys(kinds) as EmailKind[];
+const dots: Record<EmailStatus, string> = {
+  on: 'bg-emerald-500 dark:bg-emerald-300',
+  pending: 'bg-amber-500 dark:bg-amber-300',
+  off: 'bg-neutral-500 dark:bg-neutral-400',
+  blocked: 'bg-rose-500 dark:bg-rose-400',
+  unknown: 'bg-sky-500 dark:bg-sky-300',
+};
+const statuses = Object.keys(dots) as EmailStatus[];
 const inviteLabels = {
   offered: 'Offered',
   dismissed: 'Dismissed',
@@ -29,39 +56,444 @@ const restrictions = {
   all: 'All emails blocked',
   marketing: 'Marketing stopped',
   unavailable: 'Email unavailable',
+  provider: 'Blocked by Brevo',
 };
-const at = (value: string | number) =>
-  new Date(value).toLocaleString('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-const canCheck = (a: EmailAccount) =>
-  a.restriction !== 'blocked' && a.restriction !== 'unavailable';
-const pageSize = 10;
-type Decisions = ConsentReport['decisions'];
 
-function Activity({ report }: { report: EmailReport }) {
-  const { provider, deliveries } = report;
-  const unconfirmed = deliveries.reduce((sum, d) => sum + d.uncertain, 0);
+function at(value: string | number) {
+  const time = new Date(value);
+  return !Number.isFinite(time.getTime())
+    ? 'Unknown'
+    : time.toLocaleString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+}
+
+type Count = number | null | undefined;
+
+function count(n: Count) {
+  return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? (
+    n.toLocaleString('en-GB')
+  ) : (
+    <span title="Unavailable">
+      <span aria-hidden>—</span>
+      <span className="sr-only">Unavailable</span>
+    </span>
+  );
+}
+
+function sum(numbers: Count[]) {
+  if (
+    !numbers.every((n): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0)
+  )
+    return null;
+  return numbers.reduce((total, n) => total + n, 0);
+}
+
+// Only the server knows that a category has zero attempts. An absent row
+// or missing count means the corresponding total is unavailable.
+function activity(report: EmailReport) {
+  const rows = emailKinds.map(kind => ({
+    ...report.deliveries?.find(row => row.kind === kind),
+    kind,
+  }));
+  const total = (key: 'sent' | 'delivered' | 'failed' | 'rejected' | 'uncertain') =>
+    sum(rows.map(row => row[key]));
+  return {
+    rows,
+    sent: total('sent'),
+    delivered: total('delivered'),
+    failed: total('failed'),
+    rejected: total('rejected'),
+    uncertain: total('uncertain'),
+  };
+}
+type Activity = ReturnType<typeof activity>;
+
+function Metrics({ report, totals }: { report: EmailReport; totals: Activity }) {
+  const { sent, delivered, failed, rejected } = totals;
+  const issues = sum([failed, rejected]);
+  const confirmed = report.statuses?.on;
+  const incomplete = report.statuses?.unknown !== 0;
+  const tiles = [
+    {
+      label: 'Reminders on',
+      Icon: CheckCircle2,
+      color: positive,
+      value: (
+        <>
+          {incomplete && confirmed ? <span aria-label="At least">≥</span> : null}
+          {count(incomplete && !confirmed ? null : confirmed)}{' '}
+          <span className={'text-sm font-normal tracking-normal ' + muted}>
+            of {count(report.total)}
+          </span>
+        </>
+      ),
+      hint: (
+        <>
+          {count(report.alerts)} reaction {report.alerts === 1 ? 'alert' : 'alerts'} on
+        </>
+      ),
+    },
+    {
+      label: 'Emails sent',
+      Icon: Send,
+      color: '',
+      value: count(sent),
+      hint: <>{count(delivered)} delivered</>,
+    },
+    {
+      label: 'Delivery issues',
+      Icon: AlertCircle,
+      color: issues ? amber : '',
+      value: count(issues),
+      hint: (
+        <>
+          {count(failed)} failed · {count(rejected)} rejected
+        </>
+      ),
+    },
+    {
+      label: 'Unsubscribes',
+      Icon: MailMinus,
+      color: '',
+      value: count(report.unsubscribes?.total),
+      hint: 'Last 30 days',
+    },
+  ];
+  return (
+    <dl className="grid grid-cols-2 gap-2.5 md:grid-cols-4" aria-label="Email totals">
+      {tiles.map(({ label, Icon, color, value, hint }, index) => (
+        <div
+          key={label}
+          className={
+            'min-w-0 rounded-2xl border px-3 py-3 sm:px-3.5 ' +
+            (index === 0
+              ? 'border-primary-200 bg-primary-50 dark:border-primary-300/20 dark:bg-primary-500/15'
+              : 'border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-850')
+          }
+        >
+          <dt className="flex items-center gap-1.5 text-[13px] font-semibold leading-5">
+            <Icon aria-hidden size={16} className={'shrink-0 ' + (color || accent)} />
+            {label}
+          </dt>
+          <dd
+            className={'my-1 text-[28px] font-bold leading-8 tracking-tight tabular-nums ' + color}
+          >
+            {value}
+          </dd>
+          <dd className={'text-[13px] leading-5 ' + muted}>{hint}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function AccountDetails({ account }: { account: EmailAccount }) {
+  const a = account;
+  const consent =
+    a.consent === 'verified' ? 'Verified' : a.consent === 'none' ? 'No current consent' : 'Unknown';
+  return (
+    <details className={'group ' + rule}>
+      <summary className={toggle}>
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+          <span className="block font-semibold">{a.name || a.email || 'Account'}</span>
+          {a.name && a.email && <span className={muted}>{a.email}</span>}
+        </span>
+        <span className={'size-2 shrink-0 rounded-full ' + dots[a.status]} aria-hidden />
+        <span className="capitalize">{a.status}</span>
+        <ChevronDown size={16} aria-hidden className="shrink-0 group-open:rotate-180" />
+      </summary>
+      <dl className="grid grid-cols-2 gap-3 px-3.5 pb-4 sm:px-4 md:grid-cols-4">
+        <div>
+          <dt className={muted}>Reminder consent</dt>
+          <dd>
+            <span>{consent}</span>
+            {a.consent === 'verified' && a.grantedAt && (
+              <span className="block">{at(a.grantedAt)}</span>
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt className={muted}>Reaction alerts</dt>
+          <dd>
+            {a.alertSince ? (
+              <>
+                <span>On</span>
+                <span className="block">{at(a.alertSince)}</span>
+              </>
+            ) : (
+              'Off'
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt className={muted}>Invitation</dt>
+          <dd>
+            <span>{a.invitation ? inviteLabels[a.invitation] : 'No invitation'}</span>
+            {a.decidedAt && <span className="block">{at(a.decidedAt)}</span>}
+          </dd>
+        </div>
+        <div>
+          <dt className={muted}>Last 30 days</dt>
+          <dd>
+            {count(a.sent)} sent
+            <span className="block">{count(a.failures)} failed or rejected</span>
+          </dd>
+        </div>
+        {a.restriction && (
+          <div className="col-span-full">
+            <dt className="sr-only">Sending restrictions</dt>
+            <dd className={amber}>
+              <span>{restrictions[a.restriction]}</span>
+              {a.stoppedAt && ' · ' + at(a.stoppedAt)}
+            </dd>
+          </div>
+        )}
+      </dl>
+    </details>
+  );
+}
+
+type Filter = EmailStatus | 'all';
+
+function Accounts({ report }: { report: EmailReport }) {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+  const [result, setResult] = useState<EmailSearchResult>();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const request = useRef<AbortController>();
+  const field = useRef<HTMLInputElement>(null);
+  const summary = useRef<HTMLParagraphElement>(null);
+  const limited = report.limited || result?.limited;
+  const unknown = report.statuses?.unknown;
+  const pages = result ? Math.ceil(result.total / result.pageSize) : 0;
+  const active = !!query.trim() || filter !== 'all';
+
+  useEffect(() => () => request.current?.abort(), []);
+
+  function resetResults() {
+    request.current?.abort();
+    setResult(undefined);
+    setBusy(false);
+    setFailed(false);
+  }
+
+  function clear() {
+    resetResults();
+    setQuery('');
+    setFilter('all');
+    field.current?.focus();
+  }
+
+  // Keep the draft and the response in this view only. The form has no
+  // named inputs, and only an explicit submission or filter sends a POST.
+  async function search(status: Filter, page = 1, paginate = false) {
+    resetResults();
+    setFilter(status);
+    const term = query.trim();
+    if (!term && status === 'all') return;
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    if (paginate) summary.current?.focus();
+    try {
+      const { data } = await adminApi.searchEmailAccounts(
+        { query: term, status, page },
+        controller.signal
+      );
+      if (!controller.signal.aborted) setResult(data);
+    } catch {
+      if (!controller.signal.aborted) setFailed(true);
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  return (
+    <section className={panel} aria-labelledby="subscription-heading">
+      <div className="px-3.5 py-3.5 sm:px-4">
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+          <h2 id="subscription-heading" className="text-base font-bold">
+            Account subscriptions
+          </h2>
+          <span className={muted}>
+            {count(report.total)} {report.total === 1 ? 'account' : 'accounts'}
+          </span>
+        </div>
+        <form
+          role="search"
+          autoComplete="off"
+          aria-label="Account subscriptions"
+          onSubmit={event => {
+            event.preventDefault();
+            void search(filter);
+          }}
+          className="flex gap-2"
+        >
+          <div className="relative min-w-0 flex-1">
+            <input
+              ref={field}
+              type="search"
+              enterKeyHint="search"
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              maxLength={254}
+              placeholder="Name or email"
+              aria-label="Find an email account"
+              value={query}
+              onChange={event => {
+                resetResults();
+                setQuery(event.currentTarget.value);
+              }}
+              className="h-12 w-full min-w-0 rounded-xl border border-neutral-300 bg-neutral-50 pl-11 pr-2 text-base placeholder:text-neutral-500 sm:text-sm dark:border-neutral-700 dark:bg-neutral-900 dark:placeholder:text-neutral-300"
+            />
+            <button
+              type="submit"
+              disabled={!active || busy}
+              aria-label="Search"
+              title="Search"
+              className="absolute inset-y-0 left-0 grid w-11 place-items-center rounded-xl text-primary-700 disabled:text-neutral-500 dark:text-primary-300 dark:disabled:text-neutral-300"
+            >
+              <Search size={17} aria-hidden />
+            </button>
+          </div>
+          <label className="relative flex h-12 min-w-12 shrink-0 items-center justify-center gap-2 rounded-xl border border-neutral-300 bg-neutral-50 font-semibold focus-within:ring-2 focus-within:ring-primary-500 sm:px-6 dark:border-neutral-700 dark:bg-white/5">
+            <SlidersHorizontal size={16} aria-hidden />
+            <span aria-hidden className="hidden sm:inline">
+              Filter
+            </span>
+            <select
+              value={filter}
+              aria-label="Filter email accounts"
+              onChange={event => void search(event.currentTarget.value as Filter)}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            >
+              <option value="all">All statuses</option>
+              {statuses.map(status => (
+                <option key={status} value={status}>
+                  {status[0].toUpperCase() + status.slice(1)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </form>
+        <div className="mt-2 grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:gap-2">
+          {statuses.map(status => {
+            if (status === 'unknown' && unknown === 0 && filter !== 'unknown') return null;
+            const selected = filter === status;
+            return (
+              <button
+                key={status}
+                type="button"
+                aria-label={'Show ' + status + ' accounts'}
+                aria-pressed={selected}
+                onClick={() => void search(selected ? 'all' : status)}
+                className={
+                  'flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] transition-colors ' +
+                  (selected
+                    ? 'bg-primary-100 ring-1 ring-primary-500 dark:bg-primary-500/20 dark:ring-primary-300'
+                    : 'bg-neutral-100 hover:bg-neutral-200 dark:bg-white/5 dark:hover:bg-white/10')
+                }
+              >
+                <span className={'size-1.5 shrink-0 rounded-full ' + dots[status]} aria-hidden />
+                <strong>{count(report.statuses?.[status])}</strong>
+                <span className={muted}>{status}</span>
+              </button>
+            );
+          })}
+        </div>
+        {(limited || unknown !== 0 || !report.form || !report.privacy) && (
+          <p role="status" className={'mt-2 text-[13px] ' + amber}>
+            {limited
+              ? 'Consent checks paused. Refresh later for a complete count.'
+              : 'Some consent or blocklist checks are unavailable. Counts may be incomplete.'}
+          </p>
+        )}
+        {(!!query || filter !== 'all') && (
+          <div className="mt-2 flex items-center justify-between gap-3">
+            <p ref={summary} tabIndex={-1} role="status" className={muted}>
+              {busy ? (
+                'Searching…'
+              ) : !result ? (
+                ''
+              ) : result.total === 0 ? (
+                'No matching accounts.'
+              ) : (
+                <>
+                  {count(result.total)} {result.total === 1 ? 'match' : 'matches'}
+                  {pages > 1 && ' · Page ' + result.page + ' of ' + pages}
+                </>
+              )}
+            </p>
+            <Button variant="ghost" size="sm" onClick={clear}>
+              Clear
+            </Button>
+          </div>
+        )}
+        {failed && (
+          <p role="alert" className={amber}>
+            Accounts couldn’t be loaded. Try searching again.
+          </p>
+        )}
+      </div>
+      {result && (
+        <>
+          {result.accounts.map(account => (
+            <AccountDetails key={account.id} account={account} />
+          ))}
+          {pages > 1 && (
+            <nav aria-label="Email account pages" className={rule + ' flex justify-end gap-2 p-3'}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={result.page <= 1}
+                onClick={() => void search(filter, result.page - 1, true)}
+              >
+                Previous
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={result.page >= pages}
+                onClick={() => void search(filter, result.page + 1, true)}
+              >
+                Next
+              </Button>
+            </nav>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function ActivityTable({ totals }: { totals: Activity }) {
   return (
     <section className={panel} aria-labelledby="delivery-heading">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 px-4 py-4 sm:px-6">
-        <h2 id="delivery-heading" className="text-lg font-bold">
+      <div className="flex items-baseline justify-between gap-2 px-3.5 py-3.5 sm:px-4">
+        <h2 id="delivery-heading" className="text-base font-bold">
           Email activity
         </h2>
         <span className={muted}>Last 30 days</span>
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-right text-sm tabular-nums">
-          <thead className="bg-neutral-50 dark:bg-neutral-900">
+      <div className="overflow-x-auto rounded-b-2xl">
+        <table
+          aria-labelledby="delivery-heading"
+          className="w-full text-right text-[12px] tabular-nums min-[380px]:text-[13px] sm:text-sm"
+        >
+          <thead className={rule + ' bg-neutral-50 dark:bg-white/5 ' + muted}>
             <tr>
               {['Email', 'Sent', 'Delivered', 'Failed', 'Rejected'].map(title => (
                 <th
                   key={title}
-                  className="px-3 py-3 first:pl-4 first:text-left last:pr-4 sm:first:pl-6 sm:last:pr-6"
                   scope="col"
+                  className="px-1 py-2.5 font-medium first:pl-3.5 first:text-left last:pr-3.5 sm:px-4"
                 >
                   {title}
                 </th>
@@ -69,327 +501,128 @@ function Activity({ report }: { report: EmailReport }) {
             </tr>
           </thead>
           <tbody>
-            {(Object.keys(kinds) as EmailKind[]).map(kind => {
-              const row = deliveries.find(d => d.kind === kind);
-              return (
-                <tr key={kind} className={divider}>
-                  <th className="py-3 pl-4 text-left font-medium sm:pl-6" scope="row">
-                    {kinds[kind]}
-                  </th>
-                  {[row?.sent, row?.delivered, row?.failed, row?.rejected].map((count, i) => (
-                    <td key={i} className="px-3 py-3 last:pr-4 sm:last:pr-6">
-                      {count ?? 0}
-                    </td>
-                  ))}
-                </tr>
-              );
-            })}
+            {totals.rows.map(row => (
+              <tr key={row.kind} className={rule}>
+                <th scope="row" className="py-2.5 pl-3.5 text-left font-semibold sm:pl-4">
+                  {kinds[row.kind]}
+                </th>
+                {(['sent', 'delivered', 'failed', 'rejected'] as const).map(key => (
+                  <td
+                    key={key}
+                    className={
+                      'px-1 py-2.5 last:pr-3.5 sm:px-4 ' +
+                      ((key === 'failed' || key === 'rejected') && row[key]
+                        ? 'font-semibold text-rose-700 dark:text-rose-300'
+                        : '')
+                    }
+                  >
+                    {count(row[key])}
+                  </td>
+                ))}
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
-      <div className={`${muted} ${divider} space-y-1 px-4 py-4 sm:px-6`}>
-        <p>
-          Sent counts emails accepted by Brevo. Delivery and failure confirmations can arrive later.
-          Rejected emails never reached that stage.
-        </p>
-        {unconfirmed > 0 && (
-          <p>{unconfirmed} send attempts have an unknown outcome or are still in progress.</p>
-        )}
-        <p>
-          Unsubscribes include {report.unsubscribes.marketing} marketing stops and{' '}
-          {report.unsubscribes.alerts} alert turn-offs recorded by Reactlyve.
-        </p>
-      </div>
-      <div className={`${divider} px-4 py-4 sm:px-6`}>
-        <h3 className="font-semibold">Brevo sender blocklist</h3>
-        {provider ? (
-          <>
-            <p className={`${muted} mt-1 break-words`}>
-              {provider.sender} · {provider.current.total} currently blocked
-            </p>
-            <dl className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
-              {[
-                ['Unsubscribed', provider.current.unsubscribedViaEmail],
-                ['Hard bounces', provider.current.hardBounce],
-                ['Complaints', provider.current.complaint],
-                ['Other blocks', provider.current.other],
-              ].map(([title, count]) => (
-                <div key={title}>
-                  <dt className={label}>{title}</dt>
-                  <dd className="mt-1 text-lg font-semibold">{count}</dd>
-                </div>
-              ))}
-            </dl>
-            <p className={`${muted} mt-3`}>
-              Checked {at(provider.asOf)}. These blocks can overlap with Reactlyve opt-outs and are
-              counted separately.
-            </p>
-          </>
-        ) : (
-          <p className={`${muted} mt-1`}>Brevo blocklist unavailable. Refresh to try again.</p>
-        )}
-      </div>
-    </section>
-  );
-}
-
-function Accounts({
-  report,
-  users,
-  decisions,
-  checking,
-  limited,
-  onCheck,
-}: {
-  report: EmailReport;
-  users: User[];
-  decisions: Decisions;
-  checking: boolean;
-  limited: boolean;
-  onCheck: (ids: string[]) => void;
-}) {
-  const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState('all');
-  const [page, setPage] = useState(0);
-  const directory = new Map(users.map(user => [user.id, user]));
-  const query = search.trim().toLowerCase();
-  const rows = report.accounts.filter(account => {
-    const user = directory.get(account.id);
-    if (
-      query &&
-      ![user?.name, user?.email, account.id].some(value => value?.toLowerCase().includes(query))
-    )
-      return false;
-    if (filter === 'verified') return decisions[account.id]?.consent === 'verified';
-    if (filter === 'alerts') return !!account.alertSince;
-    if (filter === 'stopped')
-      return (
-        !!account.stoppedAt || ['blocked', 'all', 'marketing'].includes(account.restriction ?? '')
-      );
-    if (filter === 'failed') return account.failures > 0;
-    return true;
-  });
-  const lastPage = Math.max(0, Math.ceil(rows.length / pageSize) - 1);
-  const current = Math.min(page, lastPage);
-  const visible = rows.slice(current * pageSize, (current + 1) * pageSize);
-  const unchecked = visible.filter(a => canCheck(a) && !decisions[a.id]).map(a => a.id);
-  return (
-    <section className={panel} aria-labelledby="subscription-heading">
-      <div className="space-y-3 p-4 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="subscription-heading" className="text-lg font-bold">
-            Account subscriptions
-          </h2>
-          {!!unchecked.length && !limited && (
-            <Button
-              variant="outline"
-              size="sm"
-              isLoading={checking}
-              onClick={() => onCheck(unchecked)}
-            >
-              Check this page
-            </Button>
+      {totals.uncertain !== 0 && (
+        <p role="status" className={rule + ' p-3.5 ' + amber}>
+          {totals.uncertain == null ? (
+            'Some delivery figures are unavailable.'
+          ) : (
+            <>
+              {count(totals.uncertain)} send attempts have an unknown outcome or are still in
+              progress.
+            </>
           )}
-        </div>
-        <p className={muted}>
-          Reaction alerts are separate from reminder consent. AcceptThis can report no current
-          consent for a missing, withdrawn, expired or outdated choice. A local stop still prevents
-          sending.
-        </p>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="flex-1">
-            <Input
-              type="search"
-              aria-label="Find an email account"
-              placeholder="Search by name or email"
-              value={search}
-              leftIcon={<Search size={16} aria-hidden />}
-              onChange={e => {
-                setSearch(e.target.value);
-                setPage(0);
-              }}
-            />
-          </div>
-          <select
-            aria-label="Filter email accounts"
-            value={filter}
-            onChange={e => {
-              setFilter(e.target.value);
-              setPage(0);
-            }}
-            className="min-h-11 rounded-xl border border-neutral-300 bg-white pl-3 pr-9 text-sm dark:border-neutral-600 dark:bg-neutral-900"
-          >
-            <option value="all">All accounts</option>
-            <option value="verified">Verified consent</option>
-            <option value="alerts">Alerts on</option>
-            <option value="stopped">Stopped or blocked</option>
-            <option value="failed">Delivery issues</option>
-          </select>
-        </div>
-      </div>
-      <div
-        className={`${label} hidden gap-3 bg-neutral-50 px-6 py-3 lg:grid lg:grid-cols-[2fr_1.35fr_1fr_1fr_1fr] dark:bg-neutral-900`}
-        aria-hidden
-      >
-        <span>Account</span>
-        <span>Reminder consent</span>
-        <span>Reaction alerts</span>
-        <span>Invitation</span>
-        <span>Last 30 days</span>
-      </div>
-      {!visible.length && (
-        <p role="status" className={`${muted} p-6 text-center`}>
-          No matching accounts.
         </p>
       )}
-      <ul>
-        {visible.map(a => {
-          const user = directory.get(a.id);
-          const decision = decisions[a.id];
-          const verified = decision?.consent === 'verified';
-          const state = !canCheck(a)
-            ? 'Unavailable'
-            : verified
-              ? 'Verified'
-              : decision?.consent === 'none'
-                ? 'No current consent'
-                : decision
-                  ? 'Unknown'
-                  : checking
-                    ? 'Checking…'
-                    : 'Not checked';
-          return (
-            <li
-              key={a.id}
-              className={`${divider} grid grid-cols-2 items-start gap-3 p-4 text-sm sm:px-6 lg:grid-cols-[2fr_1.35fr_1fr_1fr_1fr]`}
-            >
-              <div className="col-span-2 min-w-0 break-words lg:col-span-1">
-                <p className="font-semibold">{user?.name || 'Account'}</p>
-                <p className={muted}>{user?.email || a.id}</p>
-                {a.restriction && (
-                  <p className="mt-1 font-medium text-amber-800 dark:text-amber-300">
-                    {restrictions[a.restriction]}
-                    {a.stoppedAt && ` · ${at(a.stoppedAt)}`}
-                  </p>
-                )}
-              </div>
-              <div>
-                <span className={`${label} block lg:sr-only`}>Reminder consent</span>
-                <span
-                  className={verified ? 'font-semibold text-green-700 dark:text-green-300' : ''}
-                >
-                  {state}
-                </span>
-                {verified && decision.grantedAt && (
-                  <p className={muted}>{at(decision.grantedAt)}</p>
-                )}
-              </div>
-              <div>
-                <span className={`${label} block lg:sr-only`}>Reaction alerts</span>
-                {a.alertSince ? (
-                  <>
-                    <span className="font-semibold text-green-700 dark:text-green-300">On</span>
-                    <p className={muted}>{at(a.alertSince)}</p>
-                  </>
-                ) : (
-                  'Off'
-                )}
-              </div>
-              <div>
-                <span className={`${label} block lg:sr-only`}>Invitation</span>
-                {a.invitation ? inviteLabels[a.invitation] : '—'}
-                {a.decidedAt && <p className={muted}>{at(a.decidedAt)}</p>}
-              </div>
-              <div>
-                <span className={`${label} block lg:sr-only`}>Last 30 days</span>
-                {a.sent} sent<p className={muted}>{a.failures} failed or rejected</p>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      <div className={`${divider} flex flex-wrap items-center justify-between gap-2 p-4 sm:px-6`}>
-        <p className={muted}>
-          {rows.length} {rows.length === 1 ? 'account' : 'accounts'}
-          {lastPage > 0 && ` · Page ${current + 1} of ${lastPage + 1}`}
-        </p>
-        {lastPage > 0 && (
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!current}
-              onClick={() => setPage(current - 1)}
-            >
-              Previous
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={current === lastPage}
-              onClick={() => setPage(current + 1)}
-            >
-              Next
-            </Button>
-          </div>
-        )}
-      </div>
     </section>
   );
 }
 
-export default function EmailCommunications({ users }: { users: User[] }) {
-  const [report, setReport] = useState<EmailReport>();
-  const [decisions, setDecisions] = useState<Decisions>({});
-  const [limited, setLimited] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [consentError, setConsentError] = useState(false);
-  const [revision, setRevision] = useState(0);
-  const request = useRef<AbortController>();
+function SenderDetails({ report }: { report: EmailReport }) {
+  const { provider, form, privacy, unsubscribes } = report;
+  return (
+    <details className={'group ' + panel}>
+      <summary className={toggle}>
+        <ShieldCheck size={17} aria-hidden className={'shrink-0 ' + accent} />
+        <span className="flex-1 font-semibold">Sender &amp; consent</span>
+        <span className={muted}>
+          {provider ? <>{count(provider.current.total)} blocked</> : 'Unavailable'}
+        </span>
+        <ChevronDown size={16} aria-hidden className="shrink-0 group-open:rotate-180" />
+      </summary>
+      <div className={rule + ' space-y-4 p-3.5 sm:p-4'}>
+        <div>
+          <h3 className="font-semibold">Brevo sender blocklist</h3>
+          {provider ? (
+            <>
+              <p className={'mt-1 break-words ' + muted}>
+                {provider.sender} · Checked {at(provider.asOf)}
+              </p>
+              <dl className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+                {(
+                  [
+                    ['Unsubscribed', provider.current.unsubscribedViaEmail],
+                    ['Hard bounces', provider.current.hardBounce],
+                    ['Complaints', provider.current.complaint],
+                    ['Other blocks', provider.current.other],
+                  ] as const
+                ).map(([title, value]) => (
+                  <div key={title}>
+                    <dt className={muted}>{title}</dt>
+                    <dd className="mt-1 text-lg font-semibold">{count(value)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </>
+          ) : (
+            <p className={'mt-1 ' + amber}>Brevo blocklist unavailable. Refresh to try again.</p>
+          )}
+        </div>
+        <div>
+          <h3 className="font-semibold">AcceptThis</h3>
+          <p className={'mt-1 ' + muted}>
+            {form && privacy
+              ? 'AcceptThis form v' + form + ' · Privacy v' + privacy
+              : 'Consent versions unavailable.'}
+          </p>
+          <p className={'mt-1 ' + muted}>
+            Reminders need confirmed permission. An invitation response alone doesn’t grant it.
+            Missing, expired or withdrawn choices prevent reminders. Reaction alerts have their own
+            setting.
+          </p>
+        </div>
+        <div className={'space-y-2 ' + muted}>
+          <p>
+            Sent counts emails accepted by Brevo. Delivery and failure confirmations can arrive
+            later. Rejected emails never reached that stage.
+          </p>
+          <p>
+            Reactlyve recorded {count(unsubscribes?.marketing)} marketing stops and{' '}
+            {count(unsubscribes?.alerts)} alert turn-offs in the last 30 days.{' '}
+            {unsubscribes?.total == null
+              ? 'The overlap couldn’t be checked, so the total is unavailable.'
+              : 'The total excludes overlaps.'}{' '}
+            Brevo blocks are shown separately.
+          </p>
+        </div>
+      </div>
+    </details>
+  );
+}
 
-  async function check(ids: string[], signal: AbortSignal) {
-    if (signal.aborted || !ids.length) return;
-    setChecking(true);
-    try {
-      const { data } = await adminApi.getEmailConsent(ids, signal);
-      if (signal.aborted) return;
-      setLimited(data.limited);
-      const results = Object.fromEntries(
-        ids.map(id => [id, data.decisions[id] ?? { consent: 'unknown', grantedAt: null }])
-      );
-      setDecisions(previous => ({ ...previous, ...results }));
-      if (Object.values(results).some(d => d.consent === 'unknown')) setConsentError(true);
-    } catch {
-      if (!signal.aborted) setConsentError(true);
-    } finally {
-      if (!signal.aborted) setChecking(false);
-    }
-  }
+export default function EmailCommunications() {
+  const [report, setReport] = useState<EmailReport>();
+  const [failed, setFailed] = useState(false);
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    request.current = controller;
-    setFailed(false);
-    setConsentError(false);
-    setLimited(false);
-    setChecking(false);
-    setReport(undefined);
-    setDecisions({});
     void adminApi
       .getEmailReport(controller.signal)
       .then(({ data }) => {
-        if (controller.signal.aborted) return;
-        setReport(data);
-        if (data.form && data.privacy) {
-          void check(
-            data.accounts
-              .filter(canCheck)
-              .slice(0, pageSize)
-              .map(a => a.id),
-            controller.signal
-          );
-        }
+        if (!controller.signal.aborted) setReport(data);
       })
       .catch(() => {
         if (!controller.signal.aborted) setFailed(true);
@@ -397,131 +630,77 @@ export default function EmailCommunications({ users }: { users: User[] }) {
     return () => controller.abort();
   }, [revision]);
 
-  const enabled = report?.testOnly
-    ? 'Test recipients only'
-    : !report?.enabled
-      ? 'Sending paused'
+  const totals = report && activity(report);
+  const enabled = !report?.enabled
+    ? 'Sending paused'
+    : report.testOnly
+      ? 'Test recipients only'
       : report.remindersEnabled
         ? 'Sending enabled'
         : 'Alerts only';
-  const counts = report?.deliveries ?? [];
-  const decisionsList = Object.values(decisions);
-  const verified = decisionsList.filter(d => d.consent === 'verified').length;
-  const known = decisionsList.filter(d => d.consent !== 'unknown').length;
-  const stats = report
-    ? [
-        {
-          label: 'Reminder consent',
-          value: known || !report.accounts.length ? verified : '—',
-          hint: checking ? 'Checking…' : `${known} of ${report.accounts.length} checked`,
-          Icon: CheckCircle2,
-        },
-        {
-          label: 'Reaction alerts',
-          value: report.accounts.filter(a => a.alertSince).length,
-          hint: 'Opted in',
-          Icon: Bell,
-        },
-        {
-          label: 'Emails sent',
-          value: counts.reduce((n, d) => n + d.sent, 0),
-          hint: 'Last 30 days',
-          Icon: Send,
-        },
-        {
-          label: 'Delivery issues',
-          value: counts.reduce((n, d) => n + d.failed + d.rejected, 0),
-          hint: 'Last 30 days',
-          Icon: AlertCircle,
-        },
-        {
-          label: 'Unsubscribes',
-          value: report.unsubscribes.marketing + report.unsubscribes.alerts,
-          hint: 'Last 30 days',
-          Icon: MailMinus,
-        },
-      ]
-    : [];
-
+  const live = enabled === 'Sending enabled';
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">
-          Email communications
-        </h1>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!failed && !report}
-          leftIcon={<RefreshCw size={15} aria-hidden />}
-          onClick={() => setRevision(r => r + 1)}
-        >
-          Refresh
-        </Button>
-      </div>
-      {failed ? (
-        <p role="alert" className={`${panel} p-6`}>
-          Email activity couldn’t be loaded. Refresh to try again.
-        </p>
-      ) : !report ? (
-        <p className={`${panel} p-6`} role="status">
-          Loading email activity…
-        </p>
-      ) : (
-        <>
-          <div className={`${muted} flex flex-wrap items-center gap-x-4 gap-y-2`}>
-            <span className="inline-flex items-center gap-2 font-semibold">
+    <div className="space-y-3.5 text-sm text-neutral-900 dark:text-white">
+      <header>
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="text-xl font-bold tracking-tight sm:text-[26px] sm:leading-8">
+            Email communications
+          </h1>
+          <button
+            type="button"
+            aria-label="Refresh"
+            disabled={!failed && !report}
+            className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-neutral-300 bg-white px-2 font-semibold hover:bg-neutral-100 disabled:opacity-60 sm:px-3 dark:border-neutral-700 dark:bg-neutral-850 dark:hover:bg-neutral-800"
+            onClick={() => {
+              setFailed(false);
+              setReport(undefined);
+              setRevision(r => r + 1);
+            }}
+          >
+            <RefreshCw
+              size={16}
+              aria-hidden
+              className={!report && !failed ? 'motion-safe:animate-spin' : ''}
+            />
+            <span className="hidden sm:inline">Refresh</span>
+          </button>
+        </div>
+        {report && (
+          <p
+            role="status"
+            className={'mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] ' + muted}
+          >
+            <span
+              className={
+                'inline-flex items-center gap-1.5 font-semibold ' + (live ? positive : amber)
+              }
+            >
               <span
                 aria-hidden
-                className={`size-2 rounded-full ${report.enabled && !report.testOnly ? 'bg-green-600' : 'bg-amber-500'}`}
+                className={'size-2 rounded-full ' + (live ? dots.on : dots.pending)}
               />
               {enabled}
             </span>
-            {report.form && report.privacy && (
-              <span>
-                AcceptThis form v{report.form} · Privacy v{report.privacy}
-              </span>
-            )}
+            <span aria-hidden>·</span>
             <span>Updated {at(report.asOf)}</span>
-          </div>
-          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5" aria-live="polite">
-            {stats.map(({ label: title, value, hint, Icon }) => (
-              <div key={title} className={`${panel} p-4`}>
-                <dt className={`${label} flex items-center gap-2`}>
-                  <Icon
-                    size={16}
-                    aria-hidden
-                    className="shrink-0 text-primary-600 dark:text-primary-300"
-                  />
-                  {title}
-                </dt>
-                <dd className="mt-3 text-3xl font-bold tabular-nums">{value}</dd>
-                <dd className={`${muted} mt-1`}>{hint}</dd>
-              </div>
-            ))}
-          </dl>
-          {(limited || consentError || !report.form) && (
-            <p
-              className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100"
-              role="status"
-            >
-              {limited
-                ? 'Consent checks paused to reserve capacity for sign-ins and sending. Refresh later.'
-                : 'Some consent checks are unavailable. Unknown choices never authorise sending.'}
-            </p>
-          )}
-          <Accounts
-            report={report}
-            users={users}
-            decisions={decisions}
-            checking={checking}
-            limited={limited || !report.form}
-            onCheck={ids => {
-              if (request.current) void check(ids, request.current.signal);
-            }}
-          />
-          <Activity report={report} />
+          </p>
+        )}
+      </header>
+      {failed ? (
+        <p role="alert" className={panel + ' p-5'}>
+          Email activity couldn’t be loaded. Refresh to try again.
+        </p>
+      ) : report && totals ? (
+        <>
+          <Metrics report={report} totals={totals} />
+          <Accounts report={report} />
+          <ActivityTable totals={totals} />
+          <SenderDetails report={report} />
         </>
+      ) : (
+        <p className={panel + ' p-5'} role="status">
+          Loading email activity…
+        </p>
       )}
     </div>
   );
