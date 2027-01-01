@@ -4,6 +4,8 @@ import { GENERAL_ERRORS } from '../components/constants/errorMessages';
 import type { PlanId, User } from '../types/user';
 import { API_BASE_URL, REPLY_ROUTES, AUTH_ROUTES } from '../components/constants/apiRoutes';
 
+const emailPreferencesPath = '/auth/email-preferences';
+
 // Axios instance for authenticated requests
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -28,6 +30,7 @@ api.interceptors.response.use(
     const url = error.config?.url ?? '';
     if (
       url === AUTH_ROUTES.LOGOUT ||
+      url === emailPreferencesPath ||
       code === 'SUBSCRIPTION_AGREEMENT_REQUIRED' ||
       code === 'SUBSCRIPTION_AGREEMENT_UNAVAILABLE' ||
       url.endsWith('/verify-passcode') ||
@@ -225,10 +228,22 @@ export const adminApi = {
 };
 
 // ------------------ PROFILE API ------------------
+export interface EmailPreferences {
+  available: boolean;
+  reactionReady: boolean;
+  marketingSuppressed: boolean;
+}
+
 // Note: Backend response for getProfileMe now returns user object with camelCase keys
 // (e.g., user.googleId, user.createdAt)
 export const profileApi = {
   getProfileMe: () => api.get('/profile/me'),
+  getEmailPreferences: (signal: AbortSignal) =>
+    api.get<EmailPreferences>(emailPreferencesPath, { signal, timeout: 5000 }),
+  setReactionEmail: (reactionReady: boolean) =>
+    api.put<EmailPreferences>(emailPreferencesPath, { reactionReady }, { timeout: 10_000 }),
+  stopMarketingEmails: () =>
+    api.put<EmailPreferences>(emailPreferencesPath, { marketingSuppressed: true }, { timeout: 10_000 }),
   deleteProfileMe: () => api.delete('/profile/me'),
 };
 

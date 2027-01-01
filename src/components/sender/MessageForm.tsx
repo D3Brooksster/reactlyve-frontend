@@ -14,6 +14,7 @@ import { showToast } from '../common/ErrorToast';
 import MediaUploader from './MediaUploader';
 import PasscodeCreator from './PasscodeCreator';
 import LinkGenerator, { type OneTimeLink } from './LinkGenerator';
+import ContactPreferences from '../common/ContactPreferences';
 
 const MIN_PASSCODE_LENGTH = 4;
 const MAX_MESSAGE_LENGTH = 500;
@@ -319,7 +320,11 @@ const MessageForm = ({ className, initialMessage = '' }: MessageFormProps) => {
         onRetry={createdMessage.id && createdMessage.created ? retryLinks : undefined}
         isRetrying={isSubmitting}
         className={className}
-      />
+      >
+        {user && (user.role !== 'guest' || user.googleId) && (
+          <ContactPreferences key={user.id} afterCreation />
+        )}
+      </LinkGenerator>
     );
   }
 

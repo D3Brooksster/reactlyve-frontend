@@ -325,17 +325,24 @@ The frontend uses its existing Reactlyve API origin.
 
 On a new signup, a separate credentialed `GET /api/auth/signup/preferences`
 loads the current AcceptThis wording and versions. If unavailable, the boxes
-stay hidden and signup continues. Email marketing and product updates start
-unchecked. Only an explicit selection adds `preferences: {form, privacy, choices}`
+stay hidden and signup continues. Email marketing, product updates and personalised
+reminders (`reminders`) start unchecked when offered. Only an explicit selection adds `preferences: {form, privacy, choices}`
 to the existing signup POST. Other configured purposes stay false. No browser
 code supplies an email address or asserts email ownership.
 
 The backend submits choices after account creation. Verified Gmail and Google
 Workspace customers can continue immediately. Other customers confirm choices
 via a one-time link within 15 minutes. A pending or failed confirmation leaves
-the account usable. Existing choices and withdrawals can only be changed through
-**Profile → Manage contact preferences**. AcceptThis does not update mailing lists.
-Check current permissions and honour withdrawals before sending any campaigns.
+the account usable. **Profile → Manage contact preferences** opens AcceptThis.
+The backend checks the current reminders choice before each activity-based suggestion.
+Email footer opt-outs and Brevo suppressions are enforced independently.
+
+The optional **Email me when a reaction is ready to watch** setting applies to
+all the sender’s messages. It appears in Profile and after creating a share link
+when delivery is enabled. The setting uses authenticated GET and PUT requests to
+`/api/auth/email-preferences`. It does not change marketing permissions.
+See the [backend setup and verification guide](https://github.com/D3Brooksster/reactlyve-backend/blob/main/docs/engagement-email.md)
+before enabling delivery. Keep all sending credentials on the backend.
 
 #### Published policies and agreements
 

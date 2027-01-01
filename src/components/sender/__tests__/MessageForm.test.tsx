@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { messagesApi, messageLinksApi } from '../../../services/api';
+import { messagesApi, messageLinksApi, profileApi } from '../../../services/api';
 import { showToast } from '../../common/ErrorToast';
 import MessageForm from '../MessageForm';
 
@@ -11,6 +11,7 @@ jest.mock('../../../context/AuthContext', () => ({
 jest.mock('../../../services/api', () => ({
   messagesApi: { createWithFormData: jest.fn() },
   messageLinksApi: { create: jest.fn(), list: jest.fn() },
+  profileApi: { getEmailPreferences: jest.fn(), setReactionEmail: jest.fn() },
 }));
 jest.mock('../../common/ErrorToast', () => ({ showToast: jest.fn() }));
 jest.mock('../MediaUploader', () => () => null);
@@ -22,6 +23,7 @@ const links = (count: number) => ({
 beforeEach(() => {
   jest.resetAllMocks();
   mockSender = null;
+  (profileApi.getEmailPreferences as jest.Mock).mockResolvedValue({ data: null });
 });
 
 async function fillAndSubmit(count = 3) {
@@ -30,8 +32,11 @@ async function fillAndSubmit(count = 3) {
     target: { value: 'Surprise' },
   });
   fireEvent.click(screen.getByLabelText('One-time only'));
-  fireEvent.change(screen.getByLabelText(/number of one-time links/i), {
-    target: { value: String(count) },
+  // Flush form validation before checking the button, including on a cold jsdom render.
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText(/number of one-time links/i), {
+      target: { value: String(count) },
+    });
   });
   const submit = screen.getByRole('button', { name: 'Create Message' });
   await waitFor(() => expect(submit).toBeEnabled());
@@ -310,6 +315,41 @@ it('creates just the initial one-time link and sends both flags', async () => {
   expect(data.get('singleUseOnly')).toBe('true');
   expect(messageLinksApi.create).not.toHaveBeenCalled();
   expect(messageLinksApi.list).not.toHaveBeenCalled();
+});
+
+it('offers reaction alerts on a signed-in free Google account’s share screen', async () => {
+  mockSender = { id: 'free', role: 'guest', googleId: 'free-google-member' };
+  (messagesApi.createWithFormData as jest.Mock).mockResolvedValueOnce({
+    data: { id: 'message', shareableLink: '/m/first', onetime: true, singleUseOnly: true },
+  });
+  (profileApi.getEmailPreferences as jest.Mock).mockResolvedValueOnce({
+    data: { available: true, reactionReady: false, marketingSuppressed: false },
+  });
+  (profileApi.setReactionEmail as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+  await fillAndSubmit(1);
+  const option = await screen.findByRole('checkbox', { name: /email me when a reaction is ready/i });
+  expect(option).toHaveAccessibleDescription(/all your messages.*profile/i);
+  expect(screen.queryByText(/manage contact preferences/i)).toBeNull();
+  expect(screen.queryByRole('button', { name: /marketing emails/i })).toBeNull();
+  expect(option).not.toBeChecked();
+  expect(profileApi.setReactionEmail).not.toHaveBeenCalled();
+  fireEvent.click(option);
+  await screen.findByText(/couldn’t confirm your change/i);
+  expect(profileApi.setReactionEmail).toHaveBeenCalledWith(true);
+  expect(screen.getByRole('button', { name: 'Copy One-time link 1' })).toBeEnabled();
+  expect(messagesApi.createWithFormData).toHaveBeenCalledTimes(1);
+});
+
+it('keeps links available when email preferences are offline', async () => {
+  mockSender = { id: 'user', role: 'user' };
+  (profileApi.getEmailPreferences as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+  (messagesApi.createWithFormData as jest.Mock).mockResolvedValueOnce({
+    data: { id: 'message', shareableLink: '/m/first', onetime: true, singleUseOnly: true },
+  });
+  await fillAndSubmit(1);
+  expect(await screen.findByRole('button', { name: 'Copy One-time link 1' })).toBeEnabled();
+  expect(profileApi.getEmailPreferences).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('checkbox')).toBeNull();
 });
 
 it.each([

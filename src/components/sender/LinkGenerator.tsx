@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Check, Copy, Mail, QrCode, Share2 } from 'lucide-react';
 import { classNames } from '../../utils/classNames';
@@ -24,6 +24,7 @@ interface LinkGeneratorProps {
   onRetry?: () => void;
   isRetrying?: boolean;
   className?: string;
+  children?: ReactNode;
 }
 
 const shareTitle = 'A surprise for you';
@@ -39,6 +40,7 @@ const LinkGenerator = ({
   onRetry,
   isRetrying = false,
   className,
+  children,
 }: LinkGeneratorProps) => {
   const [qr, setQr] = useState<{ url: string; title: string } | null>(null);
   const [copied, setCopied] = useState<string>();
@@ -264,6 +266,7 @@ const LinkGenerator = ({
             )}
           </div>
         )}
+        {hasLink && children}
       </section>
       <div className="mt-6 flex flex-wrap justify-center gap-2">
         <Button as="a" href="/dashboard" variant="outline">

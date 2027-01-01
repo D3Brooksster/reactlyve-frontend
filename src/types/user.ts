@@ -2,6 +2,7 @@ export type PlanId = 'free' | 'plus' | 'creator' | 'custom';
 
 export interface User {
     id: string;
+    googleId?: string | null;
     email: string;
     name: string;
     picture?: string;

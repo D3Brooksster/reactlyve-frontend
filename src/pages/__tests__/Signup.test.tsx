@@ -208,6 +208,35 @@ it('sends only the selected options and displayed versions with signup, then exp
   expect(contactRequest).toHaveBeenCalledTimes(1);
 });
 
+it('offers personalised reminders separately only when the published form includes them', async () => {
+  const labels = {
+    ...contactForm.labels,
+    reminders: 'Email me tips and reminders based on my activity on Reactlyve.',
+    profiling: 'General personalisation',
+  };
+  contactRequest.mockResolvedValueOnce(response(200, { ...contactForm, labels, form: 3 }));
+  request
+    .mockResolvedValueOnce(response(200, { challenge, policies }))
+    .mockResolvedValueOnce(response(200, { success: true, marketing: 'requested' }));
+  await openSignup();
+
+  const reminders = screen.getByRole('checkbox', { name: labels.reminders });
+  expect(reminders).not.toBeChecked();
+  expect(reminders).not.toBeRequired();
+  expect(screen.queryByText(labels.profiling)).toBeNull();
+  fireEvent.click(reminders);
+  expect(screen.getByRole('checkbox', { name: labels.email })).not.toBeChecked();
+  expect(screen.getByRole('checkbox', { name: labels.updates })).not.toBeChecked();
+  acceptPolicies();
+  fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+  await screen.findByText(/check your inbox/i);
+  expect(JSON.parse(request.mock.calls[1][1].body).preferences).toEqual({
+    form: 3,
+    privacy: 2,
+    choices: { email: false, sms: false, updates: false, reminders: true, profiling: false },
+  });
+});
+
 it('does not request an email or submit contact choices when both options are unchecked', async () => {
   request
     .mockResolvedValueOnce(response(200, { challenge, policies }))

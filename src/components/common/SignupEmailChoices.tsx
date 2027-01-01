@@ -34,7 +34,7 @@ export default function SignupEmailChoices({ disabled, selection, onChange }: Pr
 
   if (!options) return null;
   const { form, privacy, labels, days } = options;
-  const emailKeys = ['email', 'updates'].filter(key => labels[key]);
+  const emailKeys = ['email', 'updates', 'reminders'].filter(key => labels[key]);
   if (!emailKeys.length) return null;
 
   function toggle(key: string, checked: boolean) {

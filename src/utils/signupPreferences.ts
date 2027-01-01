@@ -36,7 +36,7 @@ export async function loadPreferences(signal: AbortSignal): Promise<PreferenceFo
     Array.isArray(data.labels) ||
     !Object.entries(data.labels).every(
       ([key, text]) =>
-        ['email', 'updates', 'sms', 'profiling', 'partners'].includes(key) &&
+        ['email', 'updates', 'reminders', 'sms', 'profiling', 'partners'].includes(key) &&
         typeof text === 'string' &&
         text.trim().length > 0 &&
         text.length <= 180
