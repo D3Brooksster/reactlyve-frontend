@@ -4,6 +4,7 @@ import { plans } from '../marketing/plans';
 // Only return to an existing protected route after the round trip through Google.
 export function signInDestination(path: string | null): string {
   if (path === '/admin/') return '/admin';
+  if (path === '/admin#email-communications') return path;
   const prefix = '/create?idea=';
   if (path?.startsWith(prefix) && occasionIdea(path.slice(prefix.length))) return path;
   if (path && plans.some(plan => !plan.available && path === '/pricing/request/' + plan.id)) {

@@ -9,7 +9,7 @@ export default function AuthCallback() {
 
   useEffect(() => {
     destination.current ??= takeDestination();
-    navigate(destination.current, { replace: true });
+    navigate(destination.current, { replace: true, state: { afterSignIn: true } });
   }, [navigate]);
 
   return (

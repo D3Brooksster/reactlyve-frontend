@@ -1,10 +1,11 @@
-import { lazy, useEffect, useState } from 'react';
-import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { Navigate, Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { signInDestination } from '../../utils/signInDestination';
 import LoadingSpinner from '../common/LoadingSpinner';
 
 const AccountAgreements = lazy(() => import('../../pages/Signup'));
+const EmailInvitation = lazy(() => import('./EmailInvitation'));
 
 function PolicyGate({ required }: { required: boolean }) {
   const { refreshProfile } = useAuth();
@@ -33,8 +34,9 @@ interface ProtectedRouteProps {
 }
 
 const ProtectedRoute = ({ requireAdmin = false }: ProtectedRouteProps) => {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, isSigningOut } = useAuth();
   const location = useLocation();
+  const navigation = useNavigationType();
 
   // Show loading spinner while checking authentication
   if (isLoading) {
@@ -47,10 +49,12 @@ const ProtectedRoute = ({ requireAdmin = false }: ProtectedRouteProps) => {
 
   // If not authenticated, redirect to login
   if (!user) {
-    const destination =
-      location.pathname === '/create' && location.search.startsWith('?idea=')
-        ? signInDestination(location.pathname + location.search)
-        : location.pathname;
+    let destination = location.pathname;
+    if (destination === '/create' && location.search.startsWith('?idea=')) {
+      destination = signInDestination(destination + location.search);
+    } else if (destination === '/admin' && location.hash === '#email-communications') {
+      destination += location.hash;
+    }
     return <Navigate to={`/login?redirect=${encodeURIComponent(destination)}`} replace />;
   }
 
@@ -59,12 +63,30 @@ const ProtectedRoute = ({ requireAdmin = false }: ProtectedRouteProps) => {
     return <Navigate to="/dashboard" replace />;
   }
 
-  if (location.pathname === '/profile') return <Outlet />;
+  const review = user.policyReview === 'required' || user.policyReview === 'unavailable';
+  // A reload or Back may restore the same history state. Only a fresh sign-in
+  // redirect should ask the server whether this account qualifies.
+  const checkInvitation =
+    navigation === 'REPLACE' &&
+    location.state?.afterSignIn === true &&
+    !!user.googleId &&
+    !user.blocked &&
+    !isSigningOut &&
+    !review;
+
   return (
-    <PolicyGate
-      key={user.id + location.pathname}
-      required={user.policyReview === 'required' || user.policyReview === 'unavailable'}
-    />
+    <>
+      {location.pathname === '/profile' ? (
+        <Outlet />
+      ) : (
+        <PolicyGate key={user.id + location.pathname} required={review} />
+      )}
+      {checkInvitation && (
+        <Suspense fallback={null}>
+          <EmailInvitation key={user.id} />
+        </Suspense>
+      )}
+    </>
   );
 };
 

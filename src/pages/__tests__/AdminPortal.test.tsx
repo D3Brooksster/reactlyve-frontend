@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ModalProps } from '../../components/common/Modal';
 import { adminApi } from '../../services/api';
 import AdminPortal from '../AdminPortal';
@@ -16,6 +16,8 @@ jest.mock('../../services/api', () => ({
     updateUserRole: jest.fn(),
     updateUserLimits: jest.fn(),
     getModerationSummary: jest.fn(),
+    getEmailReport: jest.fn(),
+    getEmailConsent: jest.fn(),
   },
 }));
 jest.mock('react-hot-toast', () => ({ success: jest.fn(), error: jest.fn() }));
@@ -47,6 +49,110 @@ const user = {
   planId: 'free',
   specialOccasionCredits: 0,
 };
+
+const emailReport = {
+  asOf: '2027-01-01T12:00:00Z',
+  enabled: true,
+  remindersEnabled: true,
+  testOnly: false,
+  form: 3,
+  privacy: 4,
+  unsubscribes: { marketing: 2, alerts: 1 },
+  deliveries: [
+    { kind: 'next_surprise', sent: 9, delivered: 5, failed: 1, rejected: 2, uncertain: 1 },
+  ],
+  provider: null,
+  accounts: [
+    { id: 'u1', alertSince: '2027-01-01T01:00:00Z', sent: 9, failures: 3, invitation: 'dismissed' },
+  ],
+};
+
+async function openEmail() {
+  (adminApi.getUsers as jest.Mock).mockResolvedValue({ data: [user] });
+  (adminApi.getModerationSummary as jest.Mock).mockResolvedValue({ data: {} });
+  window.history.replaceState(null, '', '/admin#email-communications');
+  const page = render(<AdminPortal />);
+  window.history.replaceState(null, '', '/admin');
+  await screen.findByRole('heading', { name: 'Email communications' });
+  return page;
+}
+
+it('shows live reminder consent, independent alert preferences and 30-day outcomes', async () => {
+  (adminApi.getEmailReport as jest.Mock).mockResolvedValue({ data: emailReport });
+  (adminApi.getEmailConsent as jest.Mock).mockResolvedValue({
+    data: {
+      limited: false,
+      decisions: { u1: { consent: 'verified', grantedAt: 1798766440000 } },
+    },
+  });
+  await openEmail();
+  expect(await screen.findByText('Verified')).toBeInTheDocument();
+  expect(screen.getByText('On')).toBeInTheDocument();
+  expect(screen.getByText('Dismissed')).toBeInTheDocument();
+  expect(screen.getByText(/2 marketing stops and 1 alert/)).toBeInTheDocument();
+  expect(screen.getByText(/Brevo blocklist unavailable/)).toBeInTheDocument();
+  const delivery = screen.getByRole('row', { name: /Next surprise/ });
+  expect(
+    within(delivery)
+      .getAllByRole('cell')
+      .map(c => c.textContent)
+  ).toEqual(['9', '5', '1', '2']);
+  fireEvent.change(screen.getByLabelText('Find an email account'), {
+    target: { value: 'missing' },
+  });
+  expect(screen.getByText('No matching accounts.')).toBeInTheDocument();
+});
+
+it('separates current Brevo blocks from Reactlyve unsubscribe events', async () => {
+  (adminApi.getEmailReport as jest.Mock).mockResolvedValue({
+    data: {
+      ...emailReport,
+      accounts: [],
+      provider: {
+        sender: 'sender@example.org',
+        asOf: emailReport.asOf,
+        current: { total: 11, unsubscribedViaEmail: 6, hardBounce: 4, complaint: 1, other: 0 },
+      },
+    },
+  });
+  await openEmail();
+  expect(await screen.findByText(/11 currently blocked/)).toBeInTheDocument();
+  expect(screen.getByText('Unsubscribed').nextElementSibling).toHaveTextContent('6');
+  expect(screen.getByText('Unsubscribes').nextElementSibling).toHaveTextContent('3');
+});
+
+it('keeps unknown consent distinct from missing permission or a local stop and can refresh', async () => {
+  (adminApi.getEmailReport as jest.Mock).mockResolvedValue({
+    data: {
+      ...emailReport,
+      accounts: [{ ...emailReport.accounts[0], restriction: 'marketing' }],
+    },
+  });
+  (adminApi.getEmailConsent as jest.Mock)
+    .mockResolvedValueOnce({ data: { decisions: {}, limited: true } })
+    .mockResolvedValueOnce({ data: { decisions: { u1: { consent: 'none' } }, limited: false } });
+  await openEmail();
+  expect(await screen.findByText('Unknown')).toBeInTheDocument();
+  expect(screen.getByText(/Consent checks paused/)).toBeInTheDocument();
+  expect(screen.getByText('Marketing stopped')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText('No current consent')).toBeInTheDocument();
+  expect(screen.queryByText('Verified')).not.toBeInTheDocument();
+});
+
+it('only loads communications on the email section and retries report outages', async () => {
+  (adminApi.getEmailReport as jest.Mock)
+    .mockReset()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ data: { ...emailReport, accounts: [] } });
+  await openAccount();
+  expect(adminApi.getEmailReport).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('link', { name: 'Email communications' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('couldn’t be loaded');
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText('No matching accounts.')).toBeInTheDocument();
+  window.history.replaceState(null, '', '/admin');
+});
 
 async function openAccount() {
   (adminApi.getUsers as jest.Mock).mockResolvedValue({ data: [user] });

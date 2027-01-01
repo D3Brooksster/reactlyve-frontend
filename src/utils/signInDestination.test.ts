@@ -10,6 +10,7 @@ describe('Sign-in destination', () => {
     '/pricing/request/plus',
     '/pricing/request/creator',
     '/admin',
+    '/admin#email-communications',
     '/message/abc-123',
     '/reaction/id_1',
   ])('returns to %s just once', path => {
@@ -21,6 +22,7 @@ describe('Sign-in destination', () => {
   it.each([
     null,
     '/login',
+    '/admin#other',
     '/pricing/request/free',
     '/pricing/request/not-a-plan',
     '/pricing/request/plus?next=other',

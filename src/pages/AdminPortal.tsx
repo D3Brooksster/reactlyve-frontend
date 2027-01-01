@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { isAxiosError } from 'axios';
 import PlanDialog from '../components/admin/PlanDialog';
+import EmailCommunications from '../components/admin/EmailCommunications';
 import { plans } from '../marketing/plans';
 import { useAuth } from '../context/AuthContext';
-import { Search, ChevronDown, Trash2 } from 'lucide-react';
+import { Search, ChevronDown, Trash2, Mail, Users } from 'lucide-react';
 import { adminApi } from '../services/api';
 import { User } from '../types/user';
 import { formatDate, formatDateTime } from '../utils/formatters';
@@ -37,6 +38,13 @@ interface UserModerationInputs {
 
 const AdminPortalPage: React.FC = () => {
   const { user: currentUser, refreshProfile } = useAuth();
+  const [showEmail, setShowEmail] = useState(window.location.hash === '#email-communications');
+
+  useEffect(() => {
+    const update = () => setShowEmail(window.location.hash === '#email-communications');
+    window.addEventListener('hashchange', update);
+    return () => window.removeEventListener('hashchange', update);
+  }, []);
   const [search, setSearch] = useState('');
   const [users, setUsers] = useState<User[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -295,8 +303,49 @@ const AdminPortalPage: React.FC = () => {
     [user.name, user.email, user.id].some(value => value?.toLowerCase().includes(query))
   );
 
+  const navigation = (
+    <nav
+      aria-label="Admin sections"
+      className="mb-6 flex flex-wrap gap-1 border-b border-neutral-200 dark:border-neutral-700"
+    >
+      {[
+        { label: 'Users', href: '#users', icon: Users, active: !showEmail },
+        {
+          label: 'Email communications',
+          href: '#email-communications',
+          icon: Mail,
+          active: showEmail,
+        },
+      ].map(({ label, href, icon: Icon, active }) => (
+        <a
+          key={href}
+          href={href}
+          aria-current={active ? 'page' : undefined}
+          className={`inline-flex items-center gap-2 px-2 py-3 sm:px-4 text-sm font-semibold border-b-2 ${
+            active
+              ? 'border-primary-600 text-primary-700 dark:text-primary-300'
+              : 'border-transparent text-neutral-600 hover:text-neutral-950 dark:text-neutral-300 dark:hover:text-white'
+          }`}
+        >
+          <Icon size={16} aria-hidden />
+          {label}
+        </a>
+      ))}
+    </nav>
+  );
+
+  if (showEmail) {
+    return (
+      <DashboardLayout>
+        {navigation}
+        <EmailCommunications users={users} />
+      </DashboardLayout>
+    );
+  }
+
   return (
     <DashboardLayout>
+      {navigation}
       <div>
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
           <h1 className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white">
